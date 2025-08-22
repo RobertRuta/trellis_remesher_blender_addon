@@ -82,6 +82,50 @@ class AutoRemesherRemesherProperties(bpy.types.PropertyGroup):
         default=False,
         update=_update_vis
     )
+
+    # Temporary: name of the face-corner color attribute to use as mask
+    mask_color_attribute_name: bpy.props.StringProperty(
+        name="Mask Color Attribute",
+        description="Name of the CORNER color attribute used as mask for point extraction",
+        default=""
+    )
+
+    # Collapse Thick Creases: stable, user-editable parameters
+    collapse_deviation_eps: bpy.props.FloatProperty(
+        name="Deviation Epsilon",
+        description="Per-channel minimum deviation from white (1.0) in RGB to consider marked",
+        default=0.25, min=0.0, max=1.0,
+    )
+    collapse_cluster_radius: bpy.props.FloatProperty(
+        name="Cluster Radius",
+        description="Spatial radius to merge nearby marked corners to a single representative",
+        default=0.02, min=0.0,
+    )
+
+    def _toggle_painter(self, context):
+        try:
+            mesh_obj = self.mesh
+        except Exception:
+            return
+        if mesh_obj is None:
+            return
+        if self.crease_painter_enabled:
+            try:
+                bpy.ops.object.mode_set(mode='VERTEX_PAINT')
+            except Exception:
+                pass
+        else:
+            try:
+                bpy.ops.object.mode_set(mode='OBJECT')
+            except Exception:
+                pass
+
+    crease_painter_enabled: bpy.props.BoolProperty(
+        name="Crease Painter",
+        description="Toggle vertex paint mode to paint a mask for merge-to-edge brush",
+        default=False,
+        update=_toggle_painter,
+    )
     
     def add_crease_layer(self, color_rgba, is_active):
         crease_layer = self.crease_layers.add()

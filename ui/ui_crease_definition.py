@@ -1,5 +1,5 @@
 import bpy
-from ..utils import center_label
+from ..utils import center_label, props_accesor as p
 
 
 class VIEW3D_PT_autoremesher_remesher(bpy.types.Panel):
