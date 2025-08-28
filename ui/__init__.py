@@ -3,13 +3,13 @@ import bpy, sys
 
 from . import ui_mesh_loader
 from . import ui_crease_definition
-from . import ui_mesh_builder
 from . import ui_crease_editor
 from . import ui_trellis_generator
+from . import ui_dev
 from . import utils
 
 
-_modules = (ui_mesh_loader, ui_crease_definition, ui_mesh_builder, ui_crease_editor, ui_trellis_generator, utils)
+_modules = (ui_mesh_loader, ui_crease_definition, ui_crease_editor, ui_trellis_generator, ui_dev, utils)
 _this_module = sys.modules[__name__]
 
 _classes_to_export = collect_and_export_hoist_from_modules(_this_module, 
