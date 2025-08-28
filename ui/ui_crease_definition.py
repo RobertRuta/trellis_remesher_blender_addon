@@ -1,5 +1,6 @@
 import bpy
-from ..utils import center_label, props_accesor as p
+from ..utils import props_accessor as p
+from ..utils import center_label
 
 
 class VIEW3D_PT_autoremesher_remesher(bpy.types.Panel):
@@ -114,19 +115,10 @@ class VIEW3D_PT_autoremesher_remesher(bpy.types.Panel):
             drawn_layer_count = 1
         center_label(info_vis_box, f"Layers drawn: {drawn_layer_count}")
         
-        # ### Crease Visualisation Settings Box ###
-        # settings_vis_box = crease_vis_section.box()
-        # settings_vis_box.label(text="Settings", icon="SETTINGS")
-        
         ### Layer Switcher ###
-        # Accumulate Previous Layers Switch
         layer_selector_box = crease_vis_section.box()
         layer_selector_box.label(text="Display Layer", icon="SEQ_STRIP_DUPLICATE")
         layer_selector_box.prop(rprops, "accumulate_lower_layers")
-        
-        # "All" button on its own row
-        # all_row = layer_selector_box.row()
-        # all_btn = all_row.operator("auto_remesher.change_visible_layers", text="All")
         
         # Layers arranged in a column
         layers_col = layer_selector_box.column(align=True)
