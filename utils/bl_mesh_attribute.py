@@ -162,7 +162,7 @@ class BlenderMeshAttribute:
                     )
                 final_name, final_domain, final_type = name, attr.domain, attr.data_type
 
-        # --- Final field setup ---
+        # Finalise
         self.obj = obj if isinstance(obj, bpy.types.Object) else None
         self.mesh = mesh
         self.name = final_name
@@ -174,7 +174,7 @@ class BlenderMeshAttribute:
         self.np_dtype = type_details.np_dtype
         self.shape = type_details.shape
 
-        # --- Register with Attribute Manager
+        # Register with manager
         try:
             attr_manager = get_manager(self.mesh)
             attr_manager.register(self)
