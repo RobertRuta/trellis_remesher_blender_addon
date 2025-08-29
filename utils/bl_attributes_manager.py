@@ -8,7 +8,7 @@ from .validators import ensure_obj_valid_mesh
 
 
 @dataclass(frozen=True)
-class _AutoRemesherAttrGroupMetadata:
+class _AutoRemesherAttrGroup:
     base_name: str
     domain: str
     type: str
@@ -19,18 +19,18 @@ class _AutoRemesherAttrGroupMetadata:
 
 @dataclass(frozen=True)
 class AutoRemesherAttrGroups:
-    CREASE_ID       = _AutoRemesherAttrGroupMetadata('crease_id',     'EDGE',   'INT8',       False, "")
-    CREASE_FIELD    = _AutoRemesherAttrGroupMetadata('crease',        'EDGE',   'INT8',       False, "")
-    COLOR_LAYER     = _AutoRemesherAttrGroupMetadata('crease_color',  'CORNER', 'BYTE_COLOR', True, "")
-    CREASE_DEGREE   = _AutoRemesherAttrGroupMetadata('crease_degree', 'CORNER', 'INT8',       True, "")
-    POLYRAIL_ID     = _AutoRemesherAttrGroupMetadata('polyrail_id',   'EDGE',   'INT',        False, "")
-    POLYRAIL_SEQ_ID = _AutoRemesherAttrGroupMetadata('polyrail_seq',  'EDGE',   'INT',        False, "")
+    CREASE_ID       = _AutoRemesherAttrGroup('crease_id',     'EDGE',   'INT8',       False, "")
+    CREASE_FIELD    = _AutoRemesherAttrGroup('crease',        'EDGE',   'INT8',       False, "")
+    COLOR_LAYER     = _AutoRemesherAttrGroup('crease_color',  'CORNER', 'BYTE_COLOR', True, "")
+    CREASE_DEGREE   = _AutoRemesherAttrGroup('crease_degree', 'CORNER', 'INT8',       True, "")
+    POLYRAIL_ID     = _AutoRemesherAttrGroup('polyrail_id',   'EDGE',   'INT',        False, "")
+    POLYRAIL_SEQ_ID = _AutoRemesherAttrGroup('polyrail_seq',  'EDGE',   'INT',        False, "")
 
     @classmethod
-    def match_spec(cls, domain: str, typ: str) -> Optional[_AutoRemesherAttrGroupMetadata]:
+    def match_spec(cls, domain: str, typ: str) -> Optional[_AutoRemesherAttrGroup]:
         """Return the spec matching (domain, type), or None if no match."""
         for spec in vars(cls).values():
-            if isinstance(spec, _AutoRemesherAttrGroupMetadata):
+            if isinstance(spec, _AutoRemesherAttrGroup):
                 if spec.domain == domain and spec.type == typ:
                     return spec
         return None
@@ -98,35 +98,54 @@ class AutoRemesherAttributeManager:
         }
         
         
-    def delete_custom_attributes(self):
+    def delete_custom_attributes(self, attr_group: Optional[Union[_AutoRemesherAttrGroup, str]] = None):
         """
-        Remove all custom AutoRemesher-managed attributes from the mesh and update the registry.
-        """
-        to_remove = [
-            name for name, entry in self.registry.items()
-            if entry["group_meta"] is not None  # Means it's one of our attributes
-        ]
+        Remove AutoRemesher-managed attributes from the mesh.
 
-        for name in to_remove:
+        Args:
+            attr_group: If None, remove all custom attributes.
+                        If str, interpreted as the name of an AutoRemesherAttrGroups constant
+                            (e.g. "COLOR_LAYER").
+                        If _AutoRemesherAttrGroup, remove only attributes matching that spec.
+        """
+        # Resolve target spec
+        target_spec = None
+        if isinstance(attr_group, _AutoRemesherAttrGroup):
+            target_spec = attr_group
+        elif isinstance(attr_group, str):
+            if hasattr(AutoRemesherAttrGroups, attr_group):
+                target_spec = getattr(AutoRemesherAttrGroups, attr_group)
+            else:
+                raise ValueError(f"Unknown AutoRemesher group string: {attr_group}")
+        elif attr_group is not None:
+            raise TypeError("`attr_group` must be None, str, or _AutoRemesherAttrGroup")
+
+        # Iterate over registry and remove
+        for name, entry in list(self.registry.items()):
+            if entry["group_meta"] is None:
+                continue
+
+            if target_spec is None or entry["group_meta"] == target_spec:
+                try:
+                    self.mesh.attributes.remove(self.mesh.attributes[name])
+                except Exception as e:
+                    print(f"Warning: failed to remove attribute {name}: {e}")
+
+        # Refresh registry
+        self.sync()
+
+
+        
+        
+    def delete_all_registered_attributes(self):
+        """ Remove all attributes currently in the registry from the mesh, then update the registry. """
+        for name, entry in list(self.registry.items()):
             try:
-                self.mesh.attributes.remove(self.mesh.attributes[name])
+                if name in self.mesh.attributes:
+                    self.mesh.attributes.remove(self.mesh.attributes[name])
             except Exception as e:
                 print(f"Warning: failed to remove attribute {name}: {e}")
 
         # Update registry
         self.sync()
-        
-        
-    def delete_all_registed_attributes(self):
-        """
-        Remove all custom AutoRemesher-managed attributes from the mesh and update the registry.
-        """
-        for registered_attr in self.register:
-            name = registered_attr["attr"].name
-            try:
-                self.mesh.attributes.remove(self.mesh.attributes[name])
-            except Exception as e:
-                print(f"Warning: failed to remove attribute {name}: {e}")
-                
-        # Update registry
-        self.sync()
+
