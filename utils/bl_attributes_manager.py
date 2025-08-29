@@ -96,3 +96,37 @@ class AutoRemesherAttributeManager:
             "domain": raw_attr.domain,
             "type": raw_attr.data_type,
         }
+        
+        
+    def delete_custom_attributes(self):
+        """
+        Remove all custom AutoRemesher-managed attributes from the mesh and update the registry.
+        """
+        to_remove = [
+            name for name, entry in self.registry.items()
+            if entry["group_meta"] is not None  # Means it's one of our attributes
+        ]
+
+        for name in to_remove:
+            try:
+                self.mesh.attributes.remove(self.mesh.attributes[name])
+            except Exception as e:
+                print(f"Warning: failed to remove attribute {name}: {e}")
+
+        # Update registry
+        self.sync()
+        
+        
+    def delete_all_registed_attributes(self):
+        """
+        Remove all custom AutoRemesher-managed attributes from the mesh and update the registry.
+        """
+        for registered_attr in self.register:
+            name = registered_attr["attr"].name
+            try:
+                self.mesh.attributes.remove(self.mesh.attributes[name])
+            except Exception as e:
+                print(f"Warning: failed to remove attribute {name}: {e}")
+                
+        # Update registry
+        self.sync()
