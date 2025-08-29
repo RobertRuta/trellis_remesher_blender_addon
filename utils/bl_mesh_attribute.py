@@ -294,51 +294,17 @@ class BlenderMeshAttribute:
         # Try set display attribute colour data
         try:
             display_attr.set_data(color_buffer)
-        except Exception:
+        except Exception as e:
             return False
         
         # Set display attribute as active
-        col_attrs = getattr(mesh, "color_attributes", None)
-        if col_attrs is None:
-            return True
-        ok = False
-        idx = -1
-        color_attr_obj = None
+        color_attrs = getattr(mesh, "color_attributes", None)
+        if color_attrs is None: 
+            return False
         try:
-            for i, a in enumerate(col_attrs):
-                if getattr(a, "name", None) == display_attr.name:
-                    idx = i
-                    color_attr_obj = a
-                    break
-        except Exception:
-            try:
-                color_attr_obj = col_attrs.get(display_attr.name)
-            except Exception:
-                color_attr_obj = None
-        if idx >= 0:
-            if hasattr(col_attrs, "active_color_index"):
-                try:
-                    col_attrs.active_color_index = idx
-                    ok = True
-                except Exception:
-                    pass
-            if hasattr(col_attrs, "render_color_index"):
-                try:
-                    col_attrs.render_color_index = idx
-                    ok = True
-                except Exception:
-                    pass
-        if color_attr_obj is not None:
-            if hasattr(col_attrs, "active_color"):
-                try:
-                    col_attrs.active_color = color_attr_obj
-                    ok = True
-                except Exception:
-                    pass
-            if hasattr(col_attrs, "render_color"):
-                try:
-                    col_attrs.render_color = color_attr_obj
-                    ok = True
-                except Exception:
-                    pass
-        return ok
+            raw_display_attr = color_attrs.get(display_attr.name)
+            color_attrs.active_color = raw_display_attr
+        except:
+            return False
+        
+        return True
