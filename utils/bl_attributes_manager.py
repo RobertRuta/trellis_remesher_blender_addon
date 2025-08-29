@@ -8,7 +8,7 @@ from .validators import ensure_obj_valid_mesh
 
 
 @dataclass(frozen=True)
-class _AutoRemesherAttrGroup:
+class AutoRemesherAttrGroup:
     base_name: str
     domain: str
     type: str
@@ -19,18 +19,18 @@ class _AutoRemesherAttrGroup:
 
 @dataclass(frozen=True)
 class AutoRemesherAttrGroups:
-    CREASE_ID       = _AutoRemesherAttrGroup('crease_id',     'EDGE',   'INT8',       False, "")
-    CREASE_FIELD    = _AutoRemesherAttrGroup('crease',        'EDGE',   'INT8',       False, "")
-    COLOR_LAYER     = _AutoRemesherAttrGroup('crease_color',  'CORNER', 'BYTE_COLOR', True, "")
-    CREASE_DEGREE   = _AutoRemesherAttrGroup('crease_degree', 'CORNER', 'INT8',       True, "")
-    POLYRAIL_ID     = _AutoRemesherAttrGroup('polyrail_id',   'EDGE',   'INT',        False, "")
-    POLYRAIL_SEQ_ID = _AutoRemesherAttrGroup('polyrail_seq',  'EDGE',   'INT',        False, "")
+    CREASE_ID       = AutoRemesherAttrGroup('crease_id',     'EDGE',   'INT8',       False, "")
+    CREASE_FIELD    = AutoRemesherAttrGroup('crease',        'EDGE',   'INT8',       False, "")
+    COLOR_LAYER     = AutoRemesherAttrGroup('crease_color',  'CORNER', 'BYTE_COLOR', True, "")
+    CREASE_DEGREE   = AutoRemesherAttrGroup('crease_degree', 'CORNER', 'INT8',       True, "")
+    POLYRAIL_ID     = AutoRemesherAttrGroup('polyrail_id',   'EDGE',   'INT',        False, "")
+    POLYRAIL_SEQ_ID = AutoRemesherAttrGroup('polyrail_seq',  'EDGE',   'INT',        False, "")
 
     @classmethod
-    def match_spec(cls, domain: str, typ: str) -> Optional[_AutoRemesherAttrGroup]:
+    def match_spec(cls, domain: str, typ: str) -> Optional[AutoRemesherAttrGroup]:
         """Return the spec matching (domain, type), or None if no match."""
         for spec in vars(cls).values():
-            if isinstance(spec, _AutoRemesherAttrGroup):
+            if isinstance(spec, AutoRemesherAttrGroup):
                 if spec.domain == domain and spec.type == typ:
                     return spec
         return None
@@ -108,7 +108,7 @@ class AutoRemesherAttributeManager:
         }
         
         
-    def delete_custom_attributes(self, attr_group: Optional[Union[_AutoRemesherAttrGroup, str]] = None):
+    def delete_custom_attributes(self, attr_group: Optional[Union[AutoRemesherAttrGroup, str]] = None):
         """
         Remove AutoRemesher-managed attributes from the mesh.
 
@@ -120,7 +120,7 @@ class AutoRemesherAttributeManager:
         """
         # Resolve target spec
         target_spec = None
-        if isinstance(attr_group, _AutoRemesherAttrGroup):
+        if isinstance(attr_group, AutoRemesherAttrGroup):
             target_spec = attr_group
         elif isinstance(attr_group, str):
             if hasattr(AutoRemesherAttrGroups, attr_group):
@@ -158,7 +158,7 @@ class AutoRemesherAttributeManager:
         self.sync()
         
         
-    def _name_for(self, group: _AutoRemesherAttrGroup, layer_index: Optional[int] = None) -> str:
+    def _name_for(self, group: AutoRemesherAttrGroup, layer_index: Optional[int] = None) -> str:
         if group.is_layered:
             if layer_index is None:
                 raise ValueError(f"Group {group.base_name} is layered; layer_index is required.")
