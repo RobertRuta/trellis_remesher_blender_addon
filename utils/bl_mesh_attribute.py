@@ -106,7 +106,7 @@ class BlenderMeshAttribute:
         final_domain: Optional[str] = None
         final_type: Optional[str] = None
 
-        # --- Case 1: Construct from attribute group via manager ---
+        # Case 1: Construct from attribute group name via manager
         if attr_group is not None:
             if not hasattr(AutoRemesherAttrGroups, attr_group):
                 raise ValueError(
@@ -135,7 +135,8 @@ class BlenderMeshAttribute:
                     ) from e
 
             final_name, final_domain, final_type = attr.name, attr.domain, attr.data_type
-        # --- Case 2: Name provided directly ---
+            
+        # Case 2: Construct from attribute name
         elif name:
             attr = mesh.attributes.get(name)
             if attr is None:
@@ -173,12 +174,11 @@ class BlenderMeshAttribute:
         self.np_dtype = type_details.np_dtype
         self.shape = type_details.shape
 
-        # --- Register with Attribute Manager ---
+        # --- Register with Attribute Manager
         try:
             attr_manager = get_manager(self.mesh)
             attr_manager.register(self)
-        except NotImplementedError:
-            # Placeholder: manager not hooked into Blender props yet
+        except:
             pass
 
 
