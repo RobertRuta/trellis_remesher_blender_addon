@@ -166,11 +166,15 @@ class AutoRemesherAttributeManager:
                 return f"{self._prefix}L{layer_index}_{group.base_name}"
             return f"{self._prefix}L{layer_index}_{group.base_name}"
         return f"{self._prefix}{group.base_name}"
+    
+
+
+_MANAGER_MESH_CACHE: Dict[int, AutoRemesherAttributeManager] = {}
 
 
 
-
-def get_manager(obj: bpy.types.Object) -> AutoRemesherAttributeManager:
-    if obj is None or obj.type != 'MESH':
-        raise TypeError("Expected a mesh object, got: %r" % obj)
-    return AutoRemesherAttributeManager(obj.data)
+def get_manager(mesh: bpy.types.Mesh) -> AutoRemesherAttributeManager:
+    mid = mesh.as_pointer()
+    if mid not in _MANAGER_MESH_CACHE:
+        _MANAGER_MESH_CACHE[mid] = AutoRemesherAttributeManager(mesh)
+    return _MANAGER_MESH_CACHE[mid]

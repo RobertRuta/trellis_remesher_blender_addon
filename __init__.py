@@ -1,6 +1,8 @@
 import bpy
 import inspect
 
+from .utils.bl_attributes_manager import get_manager, _MANAGER_MESH_CACHE
+
 from . import operators, ui, properties
 
 # ---------------- Helpers -----------------
@@ -68,6 +70,14 @@ classes_to_register = tuple(property_classes
                             + ui_classes)
 
 
+def _init_managers_on_load(dummy):
+    # Iterate over all meshes and create managers for them
+    for mesh in bpy.data.meshes:
+        # Optional filter: only for meshes with AR_ attrs
+        if any(attr.name.startswith("ar_") for attr in mesh.attributes):
+            get_manager(mesh)
+            
+
 def register():
     for cls in classes_to_register:
         try:
@@ -85,6 +95,9 @@ def register():
         
         # Otherwise, attach the property group to its blender context target
         _attach_props_to_context_container(cls)
+    
+    bpy.app.handlers.load_post.append(_init_managers_on_load)
+
 
 def unregister():
     _detach_props_from_context_containers()
@@ -94,3 +107,7 @@ def unregister():
             bpy.utils.unregister_class(cls)
         except Exception:
             pass
+    
+    if _init_managers_on_load in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_init_managers_on_load)
+        _MANAGER_MESH_CACHE.clear()
