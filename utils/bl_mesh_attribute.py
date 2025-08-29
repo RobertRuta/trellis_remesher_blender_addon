@@ -1,9 +1,11 @@
 import bpy
 import numpy as np
 from dataclasses import dataclass
-from typing import Dict, Optional, Tuple
-from . import props_accessor as p
+from typing import Optional
+
+from .bl_attributes_manager import get_manager
 from .validators import ensure_obj_valid_mesh
+
 
 
 @dataclass(frozen=True)
@@ -12,6 +14,8 @@ class _AttrType:
     value_name: str   # foreach component name: "value" | "vector" | "color"
     np_dtype: type
     shape: int
+
+
 
 class _AttrTypeMetadata:
     FLOAT        = _AttrType("FLOAT",        "value",  np.float32, 1)
@@ -22,11 +26,13 @@ class _AttrTypeMetadata:
     FLOAT_COLOR  = _AttrType("FLOAT_COLOR",  "color",  np.float32, 4)
     BYTE_COLOR   = _AttrType("BYTE_COLOR",   "color",  np.uint8,   4)
 
+
     _BY_NAME = {
         t.name: t for t in (
             FLOAT, INT, INT8, BOOLEAN, FLOAT_VECTOR, FLOAT_COLOR, BYTE_COLOR
         )
     }
+
 
     @classmethod
     def get(cls, type_name: str) -> _AttrType:
@@ -35,9 +41,25 @@ class _AttrTypeMetadata:
         except KeyError as e:
             raise ValueError(f"Unknown Blender attribute type: {type_name!r}") from e
 
+
     @classmethod
     def has(cls, type_name: str) -> bool:
-        return type_name in cls._BY_NAME
+        return type_name in cls._BY_NAME    
+    
+    
+        
+_VALID_DOMAINS = {'POINT', 'EDGE', 'FACE', 'CORNER', 'CURVE', 'INSTANCE'}
+
+
+
+def _valid_domain(d):
+    return d in _VALID_DOMAINS
+
+
+
+def _valid_type(t):
+    return _AttrTypeMetadata.has(t)
+
 
 
 class BlenderMeshAttribute:
@@ -74,39 +96,33 @@ class BlenderMeshAttribute:
         attr_group: Optional[str] = None,
         layer_index: Optional[int] = None,
     ):
-        mesh = ensure_obj_valid_mesh(blender_mesh).data
 
-        # Helper validators (reuse your existing maps)
-        def _valid_domain(d):
-            ok = {'POINT', 'EDGE', 'FACE', 'CORNER', 'CURVE', 'INSTANCE'}
-            return d in ok
-
-        def _valid_type(t):
-            return t in self._TYPE_VAL_NAME
+        # --- Ensure valid mesh ---
+        obj = ensure_obj_valid_mesh(blender_mesh)
+        mesh = obj.data if isinstance(obj, bpy.types.Object) else obj
 
         final_name: Optional[str] = None
         final_domain: Optional[str] = None
         final_type: Optional[str] = None
 
-        # Construct from attribute group defined in Attribute Manager
+        # --- Case 1: Construct from attribute group via manager ---
         if attr_group is not None:
             try:
+                attr_manager = get_manager(mesh)
                 if create:
-                    r_name, r_domain, r_type = MANAGER.ensure(mesh, attr_group, layer_index=layer_index)
+                    r_name, r_domain, r_type = attr_manager.ensure(mesh, attr_group, layer_index=layer_index)
                 else:
-                    r_name, r_domain, r_type = MANAGER.resolve(attr_group, layer_index=layer_index)
+                    r_name, r_domain, r_type = attr_manager.resolve(attr_group, layer_index=layer_index)
+                final_name, final_domain, final_type = r_name, r_domain, r_type
             except Exception as e:
                 raise LookupError(
                     f"Failed to resolve attribute group {attr_group!r} (create={create})."
                 ) from e
 
-            final_name, final_domain, final_type = r_name, r_domain, r_type
-
-        # Name / filter attribute retrieval
+        # --- Case 2: Name provided directly ---
         elif name:
             attr = mesh.attributes.get(name)
             if attr is None:
-                # Not found → create if allowed and enough info
                 if create and domain and type and _valid_domain(domain) and _valid_type(type):
                     try:
                         mesh.attributes.new(name=name, type=type, domain=domain)
@@ -121,7 +137,6 @@ class BlenderMeshAttribute:
                         f"and insufficient info to create (or create=False)."
                     )
             else:
-                # Found by name; check optional filters
                 if (domain and attr.domain != domain) or (type and attr.data_type != type):
                     raise ValueError(
                         f"Attribute {name!r} exists but criteria mismatch: "
@@ -130,8 +145,8 @@ class BlenderMeshAttribute:
                     )
                 final_name, final_domain, final_type = name, attr.domain, attr.data_type
 
+        # --- Case 3: No name → resolve uniquely by filters ---
         else:
-            # No name provided: try to resolve uniquely by domain/type filters
             candidates = []
             for a in mesh.attributes:
                 if domain and a.domain != domain:
@@ -143,30 +158,36 @@ class BlenderMeshAttribute:
             if len(candidates) == 1:
                 a = candidates[0]
                 final_name, final_domain, final_type = a.name, a.domain, a.data_type
+            elif len(candidates) == 0:
+                raise LookupError(
+                    "Could not resolve a unique attribute: no matches for the given filters. "
+                    "Provide a name, or create=True with name+domain+type."
+                )
             else:
-                # Ambiguous or none; cannot create without an explicit name
-                if len(candidates) == 0:
-                    raise LookupError(
-                        "Could not resolve a unique attribute: no matches for the given filters. "
-                        "Provide a name, or create=True with name+domain+type."
-                    )
-                else:
-                    raise LookupError(
-                        "Ambiguous attribute resolution: multiple matches for the given filters. "
-                        "Provide a unique name."
-                    )
+                raise LookupError(
+                    "Ambiguous attribute resolution: multiple matches for the given filters. "
+                    "Provide a unique name."
+                )
 
-        # Set final object fields
-        self.obj = blender_mesh
+        # --- Final field setup ---
+        self.obj = obj if isinstance(obj, bpy.types.Object) else None
         self.mesh = mesh
         self.name = final_name
         self.domain = final_domain
         self.type = final_type
-        # Metadata
+
         type_details = _AttrTypeMetadata.get(self.type)
         self.value_name = type_details.value_name
         self.np_dtype = type_details.np_dtype
         self.shape = type_details.shape
+
+        # --- Register with Attribute Manager ---
+        try:
+            attr_manager = get_manager(self.mesh)
+            attr_manager.register(self)
+        except NotImplementedError:
+            # Placeholder: manager not hooked into Blender props yet
+            pass
 
 
     def get_attribute(self):
@@ -175,9 +196,11 @@ class BlenderMeshAttribute:
             raise ValueError(f"No attribute found on mesh {self.mesh.name!r} with name {self.name!r}.")
         return attr
 
+
     def __len__(self) -> int:
         attr = self.get_attribute()
         return len(attr.data)
+
 
     def get_data(self, out: Optional[np.ndarray] = None) -> np.ndarray:
         was_edit = self.obj.mode == 'EDIT'
@@ -214,6 +237,7 @@ class BlenderMeshAttribute:
             if was_edit:
                 bpy.ops.object.mode_set(mode='EDIT')
 
+
     def set_data(self, values: np.ndarray):
         attr = self.get_attribute()
         n = len(attr.data)
@@ -232,6 +256,7 @@ class BlenderMeshAttribute:
             raise RuntimeError(
                 f"Failed to write data for attribute {self.name!r} (component {self.comp_name!r})."
             ) from e
+
 
     def clone(self, new_name: Optional[str] = None, overwrite: bool = False) -> "BlenderMeshAttribute":
         if new_name is None:
@@ -255,6 +280,7 @@ class BlenderMeshAttribute:
         src_vals = self.get_data()
         dest.set_data(src_vals)
         return dest
+
 
     def try_display(self) -> bool:
         if self.domain != 'CORNER' or self.type not in {'FLOAT_COLOR', 'BYTE_COLOR'}:
