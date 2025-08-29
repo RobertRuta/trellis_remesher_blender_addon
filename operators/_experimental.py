@@ -2,7 +2,9 @@ import bpy
 import bmesh
 import numpy as np
 
-from trellis_remesher_blender_addon.utils.bl_mesh_attribute import BlenderMeshAttribute
+from ..utils.bl_mesh_attribute import BlenderMeshAttribute
+from ..utils.bl_attributes_manager import get_manager
+
 from ..utils import props_accessor as p, mesh_attribute_accessor as mesh_attr
 
 
@@ -1325,7 +1327,7 @@ import bmesh
 import numpy as np
 from mathutils.kdtree import KDTree
 
-from ..utils.bl_mesh_attribute import BlenderMeshAttribute, MANAGER
+from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 from ..utils import props_accessor as p
 
 
@@ -1738,7 +1740,7 @@ import bmesh
 import numpy as np
 from mathutils.kdtree import KDTree
 
-from ..utils.bl_mesh_attribute import BlenderMeshAttribute, MANAGER
+from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 from ..utils import props_accessor as p
 
 
@@ -1836,7 +1838,8 @@ class AUTO_REMESHER_OT_cluster_edges_to_rails(bpy.types.Operator):
 
             # -------- Mask to selected crease layer --------
             if layer_id >= 0:
-                crease_edge_attr = MANAGER.get(mesh, "CREASE_ID", layer_index=layer_id)
+                manager = get_manager(mesh_obj)
+                crease_edge_attr = manager.get(mesh, "CREASE_ID", layer_index=layer_id)
                 crease_ids = crease_edge_attr.get_data().astype(np.int8, copy=False)
                 edges_mask = (crease_ids == np.int8(layer_id))
             else:
@@ -2440,3 +2443,206 @@ class AUTO_REMESHER_OT_attr_inspector_refresh(bpy.types.Operator):
         report = _inspect_attributes(context, obj, me, selected_attr)
         setattr(props, name_report, report)
         return {'FINISHED'}
+    
+    
+    
+class AUTO_REMESHER_OT_show_polyrails(bpy.types.Operator):
+    bl_idname = "auto_remesher.show_polyrails"
+    bl_label = "Show Polyrails"
+    bl_description = "Paint a CORNER color attribute where each polyrail is shown in a different color"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    selected_layer_id: bpy.props.IntProperty(name="Selected Layer", default=-1)
+    color_seed: bpy.props.IntProperty(name="Color Seed", default=0, min=0, max=10_000)
+    attr_name: bpy.props.StringProperty(name="Attribute Name", default="polyrail_color")
+    debug_mode: bpy.props.BoolProperty(
+        name="Debug (scalar id)", description="Paint normalized POLYRAIL_ID as greyscale", default=False
+    )
+
+    def execute(self, context):
+        try:
+            self.debug_mode = True
+            mesh_obj = p.get_mesh(context)
+            if not mesh_obj or mesh_obj.type != 'MESH':
+                self.report({'ERROR'}, "No mesh selected.")
+                return {'CANCELLED'}
+            mesh = mesh_obj.data
+
+            was_edit = (mesh_obj.mode == 'EDIT')
+            if was_edit:
+                bpy.ops.object.mode_set(mode='OBJECT')
+
+            layer_id = int(self.selected_layer_id)
+
+            # --- Read EDGE attributes ---
+            rail_attr = BlenderMeshAttribute(mesh, attr_group="POLYRAIL_ID", create=True)
+            rail_ids_edge = rail_attr.get_data().astype(np.int32, copy=False)  # (E,)
+
+            crease_edge_attr = BlenderMeshAttribute(mesh, attr_group="CREASE_ID", layer_index=max(layer_id, 0)).cast(to_domain="EDGE") \
+                               if layer_id >= 0 else None
+            if crease_edge_attr is not None:
+                crease_edge_ids = crease_edge_attr.get_data().astype(np.int8, copy=False)
+                edges_in_layer = (crease_edge_ids == np.int8(layer_id))
+            else:
+                # Show all rails if layer_id < 0
+                edges_in_layer = (rail_ids_edge >= 0)
+
+            nedges = len(mesh.edges)
+            nloops = len(mesh.loops)
+            if nedges == 0 or nloops == 0:
+                self.report({'WARNING'}, "Mesh has no edges/loops.")
+                if was_edit:
+                    bpy.ops.object.mode_set(mode='EDIT')
+                return {'CANCELLED'}
+
+            # Loops → EDGE mapping
+            loop_edge_idx = np.empty(nloops, dtype=np.int32)
+            mesh.loops.foreach_get("edge_index", loop_edge_idx)
+
+            valid_edge_mask = edges_in_layer & (rail_ids_edge >= 0)
+            num_valid_edges = int(np.count_nonzero(valid_edge_mask))
+
+            if num_valid_edges == 0:
+                out = np.ones((nloops, 4), dtype=np.float32)
+                BlenderMeshAttribute(mesh, name=self.attr_name, domain="CORNER",
+                                     type="FLOAT_COLOR", create=True).set_data(out)
+                self._activate_color_attr(context, mesh, self.attr_name, was_edit)
+                self.report({'INFO'}, "No polyrails to show for current selection.")
+                return {'FINISHED'}
+
+            # Compress rail ids in the (layer) subset → palette indices 0..K-1
+            rail_ids_layer = rail_ids_edge.copy()
+            rail_ids_layer[~valid_edge_mask] = -1
+            unique_rails = np.unique(rail_ids_layer[rail_ids_layer >= 0])
+            K = int(unique_rails.size)
+
+            # ——— SAFETY: if K is unexpectedly huge, warn (builder likely wrong) ———
+            if K > max(1_000_000, nedges):  # pathological
+                self.report({'ERROR'}, f"Unexpected rail count (K={K}). Builder IDs look wrong.")
+                return {'CANCELLED'}
+
+            # Fast mapping using searchsorted (unique_rails is sorted)
+            # For all edges, compute palette or -1
+            edge_to_palette = np.full(nedges, -1, dtype=np.int32)
+            if K > 0:
+                # Only map edges that are valid
+                rid_valid = rail_ids_edge[valid_edge_mask]
+                # Find positions in unique_rails
+                pos = np.searchsorted(unique_rails, rid_valid)
+                # Mask out non-matches (safety, though they should all match)
+                matches = (pos < K) & (unique_rails[pos] == rid_valid)
+                pal = np.full(rid_valid.shape, -1, dtype=np.int32)
+                pal[matches] = pos[matches].astype(np.int32)
+                edge_to_palette[valid_edge_mask] = pal
+
+            # Loop palette indices via their edge
+            loop_palette_idx = edge_to_palette[loop_edge_idx]
+
+            # Sanity: check bounds
+            if K > 0:
+                bad = (loop_palette_idx >= K)
+                if np.any(bad):
+                    bad_count = int(np.count_nonzero(bad))
+                    self.report({'ERROR'}, f"Palette index out of bounds for {bad_count} loops. Abort.")
+                    return {'CANCELLED'}
+
+            # Build output CORNER colors
+            corner_colors = np.ones((nloops, 4), dtype=np.float32)
+
+            if self.debug_mode:
+                # Greyscale by normalized rail id (compressed palette index / K-1)
+                if K > 1:
+                    g = np.zeros(nloops, dtype=np.float32)
+                    mask_loops = (loop_palette_idx >= 0)
+                    g[mask_loops] = loop_palette_idx[mask_loops] / float(K - 1)
+                    corner_colors[:, 0] = g
+                    corner_colors[:, 1] = g
+                    corner_colors[:, 2] = g
+                else:
+                    # single rail → white
+                    pass
+            else:
+                colors = self._make_palette_rgba(K, seed=self.color_seed) if K > 0 else np.ones((0, 4), np.float32)
+                mask_loops = (loop_palette_idx >= 0)
+                if mask_loops.any():
+                    corner_colors[mask_loops] = colors[loop_palette_idx[mask_loops]]
+
+            # Write attribute
+            BlenderMeshAttribute(mesh, name=self.attr_name, domain="CORNER",
+                                 type="FLOAT_COLOR", create=True).set_data(corner_colors)
+
+            # Activate for display
+            self._activate_color_attr(context, mesh, self.attr_name, was_edit)
+
+            # Quick stats (useful to spot “noise” causes)
+            rail_min = int(unique_rails.min()) if K > 0 else -1
+            rail_max = int(unique_rails.max()) if K > 0 else -1
+            self.report({'INFO'},
+                        f"Rails shown: {K}, edges in layer: {num_valid_edges}, rail_id range: [{rail_min}, {rail_max}]")
+
+            return {'FINISHED'}
+
+        except Exception as e:
+            self.report({'ERROR'}, f"Show Polyrails failed: {e}")
+            return {'CANCELLED'}
+
+    # ------- helpers (unchanged) -------
+    @staticmethod
+    def _make_palette_rgba(K: int, seed: int = 0) -> np.ndarray:
+        if K <= 0:
+            return np.ones((0, 4), dtype=np.float32)
+        rng = np.random.default_rng(int(seed))
+        phi = (1.0 + 5 ** 0.5) / 2.0
+        h = (np.arange(K, dtype=np.float32) * (1.0 / phi)) % 1.0
+        h = (h + (rng.random(K, dtype=np.float32) - 0.5) * 0.03) % 1.0
+        s = np.full(K, 0.75, dtype=np.float32)
+        v = np.full(K, 0.95, dtype=np.float32)
+        rgb = AUTO_REMESHER_OT_show_polyrails._hsv_to_rgb(h, s, v)
+        rgba = np.concatenate([rgb, np.ones((K, 1), dtype=np.float32)], axis=1)
+        return rgba
+
+    @staticmethod
+    def _hsv_to_rgb(h, s, v):
+        h = np.asarray(h, dtype=np.float32)
+        s = np.asarray(s, dtype=np.float32)
+        v = np.asarray(v, dtype=np.float32)
+        i = np.floor(h * 6.0).astype(np.int32)
+        f = h * 6.0 - i
+        p = v * (1.0 - s)
+        q = v * (1.0 - f * s)
+        t = v * (1.0 - (1.0 - f) * s)
+        i_mod = i % 6
+        out = np.empty((h.shape[0], 3), dtype=np.float32)
+        idx = (i_mod == 0); out[idx] = np.stack([v[idx], t[idx], p[idx]], axis=1)
+        idx = (i_mod == 1); out[idx] = np.stack([q[idx], v[idx], p[idx]], axis=1)
+        idx = (i_mod == 2); out[idx] = np.stack([p[idx], v[idx], t[idx]], axis=1)
+        idx = (i_mod == 3); out[idx] = np.stack([p[idx], q[idx], v[idx]], axis=1)
+        idx = (i_mod == 4); out[idx] = np.stack([t[idx], p[idx], v[idx]], axis=1)
+        idx = (i_mod == 5); out[idx] = np.stack([v[idx], p[idx], q[idx]], axis=1)
+        return out
+
+    @staticmethod
+    def _activate_color_attr(context, mesh, name: str, was_edit: bool):
+        color_attributes = getattr(mesh, "color_attributes", None)
+        if color_attributes is not None:
+            disp_attr = color_attributes.get(name)
+            if disp_attr is not None:
+                color_attributes.active_color = disp_attr
+        else:
+            attr = mesh.attributes.get(name)
+            if attr is not None:
+                mesh.attributes.active_color = attr
+        try:
+            area = next((a for a in bpy.context.screen.areas if a.type == 'VIEW_3D'), None)
+            if area:
+                for space in area.spaces:
+                    if space.type == 'VIEW_3D':
+                        space.shading.type = 'SOLID'
+                        space.shading.color_type = 'VERTEX'
+                        break
+        except Exception:
+            pass
+        mesh.update()
+        if was_edit:
+            bpy.ops.object.mode_set(mode='EDIT')
+
