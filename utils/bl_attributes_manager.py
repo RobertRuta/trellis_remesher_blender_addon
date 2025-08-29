@@ -66,30 +66,40 @@ class AutoRemesherAttributeManager:
         Add a BlenderMeshAttribute or raw bpy.types.Attribute to the registry.
 
         If it matches an AutoRemesher group (via domain/type),
-        keep/construct a BlenderMeshAttribute and store group/meta.
+        wrap it in a BlenderMeshAttribute and store group/meta.
         Otherwise, register it as a native attribute.
         """
         if isinstance(attr, BlenderMeshAttribute):
             if attr.mesh != self.mesh:
                 raise ValueError("BlenderMeshAttribute belongs to a different mesh.")
             raw_attr = attr.get_attribute()
+            obj = attr  # already wrapped
         elif isinstance(attr, bpy.types.Attribute):
             if attr.id_data != self.mesh:
                 raise ValueError("Attribute belongs to a different mesh.")
             raw_attr = attr
+            obj = attr  # may get wrapped below
         else:
             raise TypeError(f"Unsupported attribute type: {type(attr)}")
 
         # Match against known specs
         spec = AutoRemesherAttrGroups.match_spec(raw_attr.domain, raw_attr.data_type)
-        is_custom = spec is not None
 
-        # If it’s a raw attribute but matches a custom group → wrap it
-        if is_custom and isinstance(obj, bpy.types.Attribute):
-            obj = BlenderMeshAttribute(self.mesh, raw_attr.name)
+        if spec is not None:
+            # wrap raw attribute if needed
+            if isinstance(obj, bpy.types.Attribute):
+                obj = BlenderMeshAttribute(self.mesh, raw_attr.name)
+            # naming enforcement
+            layer_id = getattr(obj, "layer_index", None)
+            expected_name = self._name_for(spec, layer_id)
+            if not raw_attr.name.startswith(expected_name):
+                raise ValueError(
+                    f"Attribute {raw_attr.name!r} does not follow naming convention "
+                    f"for group {spec.base_name!r}, expected prefix {expected_name!r}."
+                )
 
         self.registry[raw_attr.name] = {
-            "attr": attr,
+            "attr": obj,                        # BlenderMeshAttribute (if custom) or raw bpy.types.Attribute
             "raw_attr": raw_attr,
             "group": None if spec is None else spec.base_name.upper(),
             "group_meta": spec,
@@ -134,8 +144,6 @@ class AutoRemesherAttributeManager:
         # Refresh registry
         self.sync()
 
-
-        
         
     def delete_all_registered_attributes(self):
         """ Remove all attributes currently in the registry from the mesh, then update the registry. """
@@ -148,4 +156,21 @@ class AutoRemesherAttributeManager:
 
         # Update registry
         self.sync()
+        
+        
+    def _name_for(self, group: _AutoRemesherAttrGroup, layer_index: Optional[int] = None) -> str:
+        if group.is_layered:
+            if layer_index is None:
+                raise ValueError(f"Group {group.base_name} is layered; layer_index is required.")
+            if group is AutoRemesherAttrGroups.COLOR_LAYER:
+                return f"{self._prefix}L{layer_index}_{group.base_name}"
+            return f"{self._prefix}L{layer_index}_{group.base_name}"
+        return f"{self._prefix}{group.base_name}"
 
+
+
+
+def get_manager(obj: bpy.types.Object) -> AutoRemesherAttributeManager:
+    if obj is None or obj.type != 'MESH':
+        raise TypeError("Expected a mesh object, got: %r" % obj)
+    return AutoRemesherAttributeManager(obj.data)
