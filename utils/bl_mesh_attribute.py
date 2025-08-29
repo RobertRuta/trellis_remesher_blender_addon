@@ -2,8 +2,6 @@ import bpy
 import numpy as np
 from dataclasses import dataclass
 from typing import Optional
-
-from .bl_attributes_manager import get_manager, AutoRemesherAttrGroups, AutoRemesherAttrGroup
 from .validators import ensure_obj_valid_mesh
 
 
@@ -80,9 +78,7 @@ class BlenderMeshAttribute:
           * Creation requires name+domain+type; otherwise a LookupError is raised.
 
       - With attr_group:
-          * If create=True → MANAGER.ensure(...)
-          * If create=False → MANAGER.resolve(...)
-          * If resolution/ensure fails → raises LookupError/RuntimeError
+          * Try fetch attribute from manager
     """
 
     def __init__(
@@ -95,7 +91,8 @@ class BlenderMeshAttribute:
         create: bool = True,
         attr_group: Optional[str] = None,
         layer_index: Optional[int] = None,
-    ):            
+    ):
+        from .bl_attributes_manager import get_manager, AutoRemesherAttrGroups, AutoRemesherAttrGroup
         # --- Ensure valid mesh ---
         obj = ensure_obj_valid_mesh(blender_mesh)
         mesh = obj.data if isinstance(obj, bpy.types.Object) else obj
