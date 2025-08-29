@@ -3,7 +3,7 @@ import numpy as np
 from dataclasses import dataclass
 from typing import Optional
 
-from .bl_attributes_manager import get_manager
+from .bl_attributes_manager import get_manager, AutoRemesherAttrGroups, AutoRemesherAttrGroup
 from .validators import ensure_obj_valid_mesh
 
 
@@ -95,11 +95,15 @@ class BlenderMeshAttribute:
         create: bool = True,
         attr_group: Optional[str] = None,
         layer_index: Optional[int] = None,
-    ):
-
+    ):            
         # --- Ensure valid mesh ---
         obj = ensure_obj_valid_mesh(blender_mesh)
         mesh = obj.data if isinstance(obj, bpy.types.Object) else obj
+
+        if attr_group is None and name is None:
+            raise ValueError(
+                "Must provide either `attr_group` or `name` when constructing BlenderMeshAttribute."
+            )
 
         final_name: Optional[str] = None
         final_domain: Optional[str] = None
@@ -107,18 +111,33 @@ class BlenderMeshAttribute:
 
         # --- Case 1: Construct from attribute group via manager ---
         if attr_group is not None:
-            try:
-                attr_manager = get_manager(mesh)
-                if create:
-                    r_name, r_domain, r_type = attr_manager.ensure(mesh, attr_group, layer_index=layer_index)
-                else:
-                    r_name, r_domain, r_type = attr_manager.resolve(attr_group, layer_index=layer_index)
-                final_name, final_domain, final_type = r_name, r_domain, r_type
-            except Exception as e:
-                raise LookupError(
-                    f"Failed to resolve attribute group {attr_group!r} (create={create})."
-                ) from e
+            if not hasattr(AutoRemesherAttrGroups, attr_group):
+                raise ValueError(
+                    f"Unknown attribute group {attr_group!r}. "
+                    f"Expected one of {', '.join(k for k,v in vars(AutoRemesherAttrGroups).items() if isinstance(v, AutoRemesherAttrGroup))}."
+                )
+            
+            group_spec = getattr(AutoRemesherAttrGroups, attr_group)
+            
+            # Try retrieve from manager
+            manager = get_manager(mesh)
+            attr = manager.get(group_spec, layer_index)
+            
+            if attr is None:
+                if not create:
+                    raise LookupError(f"Attribute group {attr_group!r} not found on mesh {mesh.name!r}.")
+                # Create the attribute
+                try:
+                    final_name = manager._name_for(group_spec, layer_index)
+                    mesh.attributes.new(name=final_name, type=group_spec.type, domain=group_spec.domain)
+                    attr = manager.get(group_spec, layer_index=layer_index)
+                except Exception as e:
+                    raise RuntimeError(
+                        f"Failed to create attribute for group {attr_group!r} "
+                        f"(domain={group_spec.domain}, type={group_spec.type})."
+                    ) from e
 
+            final_name, final_domain, final_type = attr.name, attr.domain, attr.data_type
         # --- Case 2: Name provided directly ---
         elif name:
             attr = mesh.attributes.get(name)
@@ -144,30 +163,6 @@ class BlenderMeshAttribute:
                         f"!= requested (domain={domain}, type={type})."
                     )
                 final_name, final_domain, final_type = name, attr.domain, attr.data_type
-
-        # --- Case 3: No name → resolve uniquely by filters ---
-        else:
-            candidates = []
-            for a in mesh.attributes:
-                if domain and a.domain != domain:
-                    continue
-                if type and a.data_type != type:
-                    continue
-                candidates.append(a)
-
-            if len(candidates) == 1:
-                a = candidates[0]
-                final_name, final_domain, final_type = a.name, a.domain, a.data_type
-            elif len(candidates) == 0:
-                raise LookupError(
-                    "Could not resolve a unique attribute: no matches for the given filters. "
-                    "Provide a name, or create=True with name+domain+type."
-                )
-            else:
-                raise LookupError(
-                    "Ambiguous attribute resolution: multiple matches for the given filters. "
-                    "Provide a unique name."
-                )
 
         # --- Final field setup ---
         self.obj = obj if isinstance(obj, bpy.types.Object) else None

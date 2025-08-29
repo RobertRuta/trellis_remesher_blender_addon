@@ -108,6 +108,25 @@ class AutoRemesherAttributeManager:
         }
         
         
+    def get(self, group: AutoRemesherAttrGroup, layer_index: Optional[int] = None) -> Optional[bpy.types.Attribute]:
+        """
+        Return the bpy.types.Attribute (or BlenderMeshAttribute if wrapped) corresponding
+        to the given AutoRemesherAttrGroup and optional layer_index.
+        If not found, return None.
+        """
+        expected_name = self._name_for(group, layer_index)
+        # Direct lookup by name
+        attr = self.mesh.attributes.get(expected_name)
+        if attr is None:
+            return None
+
+        # Ensure registry is up to date
+        if expected_name not in self.registry:
+            self.register(attr)
+
+        return self.registry[expected_name]["attr"]
+        
+        
     def delete_custom_attributes(self, attr_group: Optional[Union[AutoRemesherAttrGroup, str]] = None):
         """
         Remove AutoRemesher-managed attributes from the mesh.
