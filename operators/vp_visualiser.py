@@ -1,9 +1,10 @@
-from trellis_remesher_blender_addon.properties.thresholds import AutoRemesherLayerItem
-from ..utils import props_accesor as p, mesh_attribute_accessor as mesh_attr
-
 import bpy
 import numpy as np
-import fnmatch
+
+from trellis_remesher_blender_addon.utils.bl_attributes_manager import get_manager
+from ..utils import props_accessor as p, mesh_attribute_accessor as attr_util
+from ..utils.bl_mesh_attribute import BlenderMeshAttribute
+
 
 
 class AUTO_REMESHER_OT_vp_crease_visualiser(bpy.types.Operator):
@@ -23,14 +24,13 @@ class AUTO_REMESHER_OT_vp_crease_visualiser(bpy.types.Operator):
             if was_edit:
                 bpy.ops.object.mode_set(mode='OBJECT')
 
-            face_corner_layers = mesh_attr.extract_corner_layer_ids(mesh)
+            face_corner_layers = attr_util.extract_corner_layer_ids(mesh_obj)
             
             # Init/Reset face corner color attributes used for painting
-            for layer_id in range(-2, len(crease_layers)):
-                mesh_attr.get_corner_color_layer(mesh, layer_id, create=True)
+            for layer_id in range(len(crease_layers)):
+                BlenderMeshAttribute(mesh_obj, attr_group="COLOR_LAYER", layer_index=layer_id, create=True)
 
-            ######### Paint the face corners #########
-            # Cumulative mask of colored face corners
+            ###### Paint creased verts
             mask = np.zeros(len(face_corner_layers), dtype=bool)
             # should_accumulate = rprops.accumulate_lower_layers
             should_accumulate = False
@@ -40,27 +40,34 @@ class AUTO_REMESHER_OT_vp_crease_visualiser(bpy.types.Operator):
                 current_layer_mask = (face_corner_layers == layer.layer_id)
                 mask = mask | current_layer_mask if should_accumulate else current_layer_mask    
                 if layer.is_visible:
-                    mesh_attr.set_corner_layer_color(mesh, layer.layer_id, rgba=layer.color)
+                    layer_attr = BlenderMeshAttribute(mesh_obj, attr_group="COLOR_LAYER", layer_index=int(layer.layer_id), create=True)
+                    layer_colors = np.ones((len(face_corner_layers), 4), dtype=np.float32)
+                    if np.isscalar(layer.color) or (hasattr(layer.color, "__len__") and len(layer.color) == 4):
+                        layer_colors[current_layer_mask] = layer.color
+                    layer_attr.set_data(layer_colors)
                     combined_layer_colors[current_layer_mask] = layer.color
             
             # Set face corner color data for combined color layer
-            mesh_attr.set_corner_layer_color(mesh, -1, data=combined_layer_colors.ravel())
-            mesh_attr.display_chosen_layer(mesh, -1)
-            
-            _set_active_color_attr(self, mesh, )
+            final_color_attr = BlenderMeshAttribute(mesh_obj, attr_group='COLOR_FINAL')
+            final_color_attr.set_data(combined_layer_colors)
+            if not final_color_attr.try_display():
+                self.report({'WARNING'}, f"Failed to set {final_color_attr.name} as displayed colour layer")            
             
             mesh.update()    
             if was_edit:
                 bpy.ops.object.mode_set(mode='EDIT')
             
             bpy.ops.auto_remesher.set_shading_mode_to_attribute()
-            
+            # bpy.ops.auto_remesher.corner_color_majority_fill(
+            #     color_attr_name="ar_L0_crease_color"
+            # )
             self.report({'INFO'}, "Successfully created attributes.")
             return {'FINISHED'}
 
         except Exception as e:
             self.report({'ERROR'}, f"Vertex paint visualization failed: {e}")
             return {'CANCELLED'}
+
 
 
 class AUTO_REMESHER_OT_clear_vp_visualisation(bpy.types.Operator):
@@ -71,9 +78,10 @@ class AUTO_REMESHER_OT_clear_vp_visualisation(bpy.types.Operator):
     def execute(self, context):
         try:
             rprops = p.get_rprops(context)
-            mesh = p.get_mesh(context).data
+            mesh_obj = p.get_mesh(context)
             # Clear created attributes attached to mesh
-            removed = mesh_attr.delete_created_attributes(mesh, domain='CORNER')
+            manager = get_manager(mesh_obj)
+            removed_count = manager.delete_custom_attributes(["COLOR_LAYER", "DISPLAY"])
             crease_layers_prop = p.get_crease_layers(context)
             crease_layers_prop.clear()
             rprops.crease_layers_index = 0
@@ -81,11 +89,12 @@ class AUTO_REMESHER_OT_clear_vp_visualisation(bpy.types.Operator):
             self.report({'ERROR'}, e)
             return {'CANCELLED'}
         
-        if len(removed) < 1:
-            self.report({'WARNING'}, f"Removed {len(removed)} attributes. Should be greater than 0.")
+        if removed_count < 1:
+            self.report({'WARNING'}, f"Removed {removed_count} attributes. Should be greater than 0.")
         else:
-            self.report({'INFO'}, f"Removed {len(removed)} attributes and reset relevant props.")
+            self.report({'INFO'}, f"Removed {removed_count} attributes and reset relevant props.")
         return {'FINISHED'}
+
 
 
 class AUTO_REMESHER_OT_draw_selected_layer(bpy.types.Operator):
@@ -99,40 +108,51 @@ class AUTO_REMESHER_OT_draw_selected_layer(bpy.types.Operator):
         rprops = props.remesher
         
         layer_id = self.selected_layer_id
-        layer = rprops.crease_layers[layer_id]
         
-        mesh = rprops.mesh.data
+        mesh_obj = rprops.mesh
         try:
-            mesh_attr.set_corner_layer_color(mesh, layer_id, rgba=layer.color)
-            mesh_attr.display_update_layer(mesh, layer_id)
+            color_layer_attr = BlenderMeshAttribute(mesh_obj, attr_group="COLOR_LAYER", layer_index=layer_id)
+            color_data = color_layer_attr.get_data()
+            mask = color_data.sum(axis=1) < 4
+
+            final_color_attr = BlenderMeshAttribute(mesh_obj, attr_group="COLOR_FINAL", layer_index=layer_id)
+            final_color_attr.set_data(color_data, mask)
+            final_color_attr.try_display()
         except:
-            self.report({'ERROR'}, f"Failed to draw specified layer: {layer.color_attr_name}")
+            self.report({'ERROR'}, f"Failed to draw specified layer: {color_layer_attr.name}")
             return {'CANCELLED'}
         
         return {'FINISHED'}
         
         
-class AUTO_REMESHER_OT_clear_selected_layer(bpy.types.Operator):
+        
+class AUTO_REMESHER_OT_hide_selected_layer(bpy.types.Operator):
     bl_idname = "auto_remesher.clear_selected_layer"
     bl_label = "Clear Selected Layer"
     
     selected_layer_id: bpy.props.IntProperty(default=-1)
     
     def execute(self, context):
-        props = context.scene.auto_remesher
-        rprops = props.remesher
-        
         layer_id = self.selected_layer_id
         
-        mesh = rprops.mesh.data
+        mesh_obj = p.get_mesh(context)
+        mesh = mesh_obj.data
         try:
             # No data provided -> reset to white
-            mesh_attr.set_corner_layer_color(mesh, layer_id)
-            mesh_attr.display_update_layer(mesh, layer_id)
-            self.report({'INFO'}, f"Successfully cleared layer {self.selected_layer_id}")
+            nloops = len(mesh.loops)
+            white = np.ones((nloops, 4), dtype=np.float32)
+            color_layer_attr = BlenderMeshAttribute(mesh_obj, attr_group="COLOR_LAYER", layer_index=layer_id, create=False)
+            mask = color_layer_attr.get_data().sum(axis=1) < 4
+            final_color_attr = BlenderMeshAttribute(mesh_obj, attr_group="COLOR_FINAL", create=False)
+            final_color_attr.set_data(white, mask)
+            if final_color_attr.try_display():
+                self.report({'INFO'}, f"Successfully cleared layer {self.selected_layer_id}")
+            else:
+                self.report({'WARNING'}, f"Failed to display.")
         except Exception as e:
             self.report({'ERROR'}, f"Failed to clear layer {self.selected_layer_id}: {e}")
         return {'FINISHED'}
+    
     
     
 class AUTO_REMESHER_OT_set_shading_mode(bpy.types.Operator):
@@ -151,6 +171,7 @@ class AUTO_REMESHER_OT_set_shading_mode(bpy.types.Operator):
         shading.color_type = 'VERTEX'
         self.report({'INFO'}, "Viewport shading color set to Attribute")
         return {'FINISHED'}
+
 
 
 # Helper function
