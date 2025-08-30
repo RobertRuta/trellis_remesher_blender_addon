@@ -284,7 +284,7 @@ class BlenderMeshAttribute:
         return dest
 
 
-    def try_display(self) -> bool:        
+    def try_display(self, mask: np.ndarray = None) -> bool:        
         if self.domain != 'CORNER' or self.data_type not in {'FLOAT_COLOR', 'BYTE_COLOR'}:
             return False
         
@@ -302,9 +302,13 @@ class BlenderMeshAttribute:
         else:
             return False
         
+        if mask is not None:
+            if mask.shape[0] != color_buffer.shape[0]:
+                return False
+        
         # Try set display attribute colour data
         try:
-            display_attr.set_data(color_buffer)
+            display_attr.set_data(color_buffer, mask)
         except Exception as e:
             return False
         
