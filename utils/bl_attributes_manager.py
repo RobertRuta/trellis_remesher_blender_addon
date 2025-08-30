@@ -91,7 +91,7 @@ class AutoRemesherAttributeManager:
 
         # Early exit if already in registry
         if raw_attr.name in self.registry:
-            return self.registry[raw_attr.name]["attr"]
+            return self.registry[raw_attr.name]
 
         spec = AutoRemesherAttrGroups.match_spec(raw_attr.domain, raw_attr.data_type)
 
@@ -126,41 +126,60 @@ class AutoRemesherAttributeManager:
         return self.registry[expected_name]
         
         
-    def delete_custom_attributes(self, attr_group: Optional[Union[_AutoRemesherAttrGroup, str]] = None):
+    def delete_custom_attributes(
+        self,
+        attr_group: Optional[
+            Union[_AutoRemesherAttrGroup, str, list, tuple, set]
+        ] = None,
+    ):
         """
         Remove AutoRemesher-managed attributes from the mesh.
 
         Args:
-            attr_group: If None, remove all custom attributes.
-                        If str, interpreted as the name of an AutoRemesherAttrGroups constant
-                            (e.g. "COLOR_LAYER").
-                        If _AutoRemesherAttrGroup, remove only attributes matching that spec.
+            attr_group:
+                - None → remove all custom attributes
+                - str → name of an AutoRemesherAttrGroups constant (e.g. "COLOR_LAYER")
+                - _AutoRemesherAttrGroup → remove only that spec
+                - list/tuple/set of the above → remove multiple
         """
-        # Resolve target spec
-        target_spec = None
-        if isinstance(attr_group, _AutoRemesherAttrGroup):
-            target_spec = attr_group
-        elif isinstance(attr_group, str):
-            if hasattr(AutoRemesherAttrGroups, attr_group):
-                target_spec = getattr(AutoRemesherAttrGroups, attr_group)
+        # Normalize into a set of target specs
+        target_specs = set()
+
+        def _resolve_one(group):
+            if isinstance(group, _AutoRemesherAttrGroup):
+                return group
+            elif isinstance(group, str):
+                if hasattr(AutoRemesherAttrGroups, group):
+                    return getattr(AutoRemesherAttrGroups, group)
+                raise ValueError(f"Unknown AutoRemesher group string: {group}")
             else:
-                raise ValueError(f"Unknown AutoRemesher group string: {attr_group}")
-        elif attr_group is not None:
-            raise TypeError("`attr_group` must be None, str, or _AutoRemesherAttrGroup")
+                raise TypeError("Each attr_group must be str or _AutoRemesherAttrGroup")
+
+        if attr_group is None:
+            target_specs = None  # special case: remove all
+        elif isinstance(attr_group, (list, tuple, set)):
+            for g in attr_group:
+                target_specs.add(_resolve_one(g))
+        else:
+            target_specs.add(_resolve_one(attr_group))
 
         # Iterate over registry and remove
+        removed_count = 0
         for name, entry in list(self.registry.items()):
             if entry["group_meta"] is None:
                 continue
 
-            if target_spec is None or entry["group_meta"] == target_spec:
+            if target_specs is None or entry["group_meta"] in target_specs:
                 try:
                     self.mesh.attributes.remove(self.mesh.attributes[name])
+                    removed_count += 1
                 except Exception as e:
                     print(f"Warning: failed to remove attribute {name}: {e}")
 
         # Refresh registry
         self.sync()
+        
+        return removed_count
 
         
     def delete_all_registered_attributes(self):

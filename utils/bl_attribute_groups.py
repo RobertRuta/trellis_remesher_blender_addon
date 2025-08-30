@@ -17,8 +17,9 @@ class _AutoRemesherAttrGroup:
 class AutoRemesherAttrGroups:
     CREASE_ID       = _AutoRemesherAttrGroup('crease_id',     'EDGE',   'INT8',       False, "")
     CREASE_FIELD    = _AutoRemesherAttrGroup('crease',        'EDGE',   'INT8',       False, "")
-    COLOR_LAYER     = _AutoRemesherAttrGroup('crease_color',  'CORNER', 'BYTE_COLOR', True, "")
-    DISPLAY         = _AutoRemesherAttrGroup('draw_color',    'CORNER', 'BYTE_COLOR', False, "")
+    COLOR_LAYER     = _AutoRemesherAttrGroup('layer_color',   'CORNER', 'BYTE_COLOR', True, "")
+    COLOR_FINAL     = _AutoRemesherAttrGroup('final_color',   'CORNER', 'BYTE_COLOR', False, "")
+    DISPLAY         = _AutoRemesherAttrGroup('display_color', 'CORNER', 'BYTE_COLOR', False, "")
     CREASE_DEGREE   = _AutoRemesherAttrGroup('crease_degree', 'CORNER', 'INT8',       True, "")
     POLYRAIL_ID     = _AutoRemesherAttrGroup('polyrail_id',   'EDGE',   'INT',        False, "")
     POLYRAIL_SEQ_ID = _AutoRemesherAttrGroup('polyrail_seq',  'EDGE',   'INT',        False, "")
