@@ -24,11 +24,11 @@ class AUTO_REMESHER_OT_paint_selected_vertices_red(bpy.types.Operator):
     )
 
     def execute(self, context):
-        obj = p.get_mesh(context)
-        mesh = obj.data
+        mesh_obj = p.get_mesh(context)
+        mesh = mesh_obj.data
 
         # 1) Collect selected vertex indices (handle Edit vs Object mode reliably)
-        if obj.mode == 'EDIT':
+        if mesh_obj.mode == 'EDIT':
             bm = bmesh.from_edit_mesh(mesh)
             sel_verts = {v.index for v in bm.verts if v.select}
             # bmesh.update_edit_mesh(mesh, loop_triangles=False)
@@ -41,7 +41,7 @@ class AUTO_REMESHER_OT_paint_selected_vertices_red(bpy.types.Operator):
             # continue anyway to ensure attribute exists/clears
 
         # 2) Ensure we have a CORNER domain color attribute (FLOAT_COLOR = RGBA)
-        attr = BlenderMeshAttribute(mesh, self.attr_name, "CORNER", "BYTE_COLOR")
+        attr = BlenderMeshAttribute(mesh_obj, self.attr_name, "CORNER", "BYTE_COLOR")
         loop_count = len(mesh.loops)
         colors = np.ones((loop_count, 4), np.float32)
         if sel_verts:
@@ -73,19 +73,19 @@ class AUTO_REMESHER_OT_build_crease_anchors_from_color(bpy.types.Operator):
     include_endpoints: bpy.props.BoolProperty(default=True)
 
     def execute(self, context):
-        obj = context.object
-        if not obj or obj.type != 'MESH':
+        mesh_obj = context.object
+        if not mesh_obj or mesh_obj.type != 'MESH':
             self.report({'ERROR'}, "Active object must be a Mesh")
             return {'CANCELLED'}
 
-        mesh = obj.data
-        if obj.mode == 'EDIT':
+        mesh = mesh_obj.data
+        if mesh_obj.mode == 'EDIT':
             bm = bmesh.from_edit_mesh(mesh)
         else:
             bm = bmesh.new()
             bm.from_mesh(mesh)
 
-        src = BlenderMeshAttribute(mesh, self.source_attr)
+        src = BlenderMeshAttribute(mesh_obj, self.source_attr)
         src_rgba = src.get_data()
 
         # 2) Decide which corners count as "on crease" (here: red >= threshold)
@@ -146,7 +146,7 @@ class AUTO_REMESHER_OT_build_crease_anchors_from_color(bpy.types.Operator):
         mesh.update()
 
         # clean up temporary bm if we created it
-        if obj.mode != 'EDIT':
+        if mesh_obj.mode != 'EDIT':
             bm.free()
 
         self.report({'INFO'}, f"Painted {len(anchors)} anchors green into '{self.dest_attr}'")
@@ -285,13 +285,13 @@ class AUTO_REMESHER_OT_generate_topology_from_attribute_anchored(bpy.types.Opera
 
     def execute(self, context):
         try:
-            obj = context.object
-            if not obj or obj.type != 'MESH':
+            mesh_obj = context.object
+            if not mesh_obj or mesh_obj.type != 'MESH':
                 self.report({'ERROR'}, "Active object must be a Mesh")
                 return {'CANCELLED'}
-            mesh = obj.data
+            mesh = mesh_obj.data
 
-            was_edit = (obj.mode == 'EDIT')
+            was_edit = (mesh_obj.mode == 'EDIT')
             if was_edit:
                 bpy.ops.object.mode_set(mode='OBJECT')
 
@@ -301,14 +301,14 @@ class AUTO_REMESHER_OT_generate_topology_from_attribute_anchored(bpy.types.Opera
                 return {'CANCELLED'}
 
             # --- Read CORNER colors for mask/anchors ---
-            base_color_attr = BlenderMeshAttribute(mesh, self.mask_color_attr_name)
+            base_color_attr = BlenderMeshAttribute(mesh_obj, self.mask_color_attr_name)
             if base_color_attr is None:
                 self.report({'ERROR'}, f"Attribute '{self.mask_color_attr_name}' not found or not CORNER.")
                 if was_edit: bpy.ops.object.mode_set(mode='EDIT')
                 return {'CANCELLED'}
 
             anchor_attr_name = self.anchor_color_attr_name.strip() or self.mask_color_attr_name
-            anchor_color_attr = BlenderMeshAttribute(mesh, anchor_attr_name)
+            anchor_color_attr = BlenderMeshAttribute(mesh_obj, anchor_attr_name)
             if anchor_color_attr is None:
                 self.report({'ERROR'}, f"Anchor attribute '{anchor_attr_name}' not found or not CORNER.")
                 if was_edit: bpy.ops.object.mode_set(mode='EDIT')
@@ -585,7 +585,7 @@ class AUTO_REMESHER_OT_generate_topology_from_attribute_anchored(bpy.types.Opera
             new_mesh.update()
             new_obj = bpy.data.objects.new(self.output_object_name, new_mesh)
             try:
-                new_obj.matrix_world = obj.matrix_world.copy()
+                new_obj.matrix_world = mesh_obj.matrix_world.copy()
             except Exception:
                 pass
             context.collection.objects.link(new_obj)
@@ -744,14 +744,14 @@ class AUTO_REMESHER_OT_select_verts_from_color(bpy.types.Operator):
         return context.window_manager.inum_vertsoke_props_dialog(self, width=380)
 
     def execute(self, context):
-        obj = p.get_mesh(context)
-        mesh = obj.data
+        mesh_obj = p.get_mesh(context)
+        mesh = mesh_obj.data
 
         if not self.attr_name:
             self.report({'ERROR'}, "No color attributes found   . Create a POINT or CORNER color attribute first.")
             return {'CANCELLED'}
 
-        color_attr = BlenderMeshAttribute(mesh, self.attr_name, type="BYTE_COLOR")
+        color_attr = BlenderMeshAttribute(mesh_obj, self.attr_name, data_type="BYTE_COLOR")
         buf = color_attr.get_data()
         mask = _color_to_mask(buf, self.test_mode, self.threshold)
         if self.inum_vertsert:
@@ -764,8 +764,8 @@ class AUTO_REMESHER_OT_select_verts_from_color(bpy.types.Operator):
         select_set = np.unique(loop_vert_idx[mask])
 
         # Apply selection in Edit Mode
-        prev = obj.mode
-        if obj.mode != 'EDIT':
+        prev = mesh_obj.mode
+        if mesh_obj.mode != 'EDIT':
             bpy.ops.object.mode_set(mode='EDIT')
         bm = bmesh.from_edit_mesh(mesh)
         bm.verts.ensure_lookup_table()
@@ -777,7 +777,7 @@ class AUTO_REMESHER_OT_select_verts_from_color(bpy.types.Operator):
         for i in safe:
             bm.verts[int(i)].select = True
         bmesh.update_edit_mesh(mesh, loop_triangles=False, destructive=False)
-        if obj.mode != prev:
+        if mesh_obj.mode != prev:
             bpy.ops.object.mode_set(mode=prev)
 
         self.report({'INFO'}, f"Selected {len(safe)} vertices from '{self.attr_name}'.")
@@ -812,22 +812,22 @@ class AUTO_REMESHER_OT_corner_color_majority_fill(bpy.types.Operator):
     def execute(self, context):
         try:
             # Resolve mesh & ensure object mode
-            obj = context.object
-            if obj is None or obj.type != 'MESH':
+            mesh_obj = context.object
+            if mesh_obj is None or mesh_obj.type != 'MESH':
                 self.report({'ERROR'}, "Active object is not a mesh.")
                 return {'CANCELLED'}
-            mesh = obj.data
+            mesh = mesh_obj.data
 
-            was_edit = (obj.mode == 'EDIT')
+            was_edit = (mesh_obj.mode == 'EDIT')
             if was_edit:
                 bpy.ops.object.mode_set(mode='OBJECT')
 
             # --- Get CORNER color attribute to edit ---
             attr = BlenderMeshAttribute(
-                mesh,
+                mesh_obj,
                 name=self.color_attr_name,
                 domain="CORNER",
-                type="BYTE_COLOR",
+                data_type="BYTE_COLOR",
                 create=False
             )
             if attr is None:
@@ -851,7 +851,7 @@ class AUTO_REMESHER_OT_corner_color_majority_fill(bpy.types.Operator):
                 return {'CANCELLED'}
 
             # --- Derive creased VERTEX IDs from CREASE_ID (EDGE-domain) ---
-            edge_crease_attr = BlenderMeshAttribute(mesh, attr_group="CREASE_ID", create=False)
+            edge_crease_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID", create=False)
             if edge_crease_attr is None:
                 self.report({'ERROR'}, "CREASE_ID attribute not found.")
                 if was_edit:
@@ -949,7 +949,7 @@ class AUTO_REMESHER_OT_corner_color_majority_fill(bpy.types.Operator):
             self.report({'ERROR'}, f"Corner color majority fill failed: {e}")
             # Best-effort restore
             try:
-                if obj and was_edit and obj.mode != 'EDIT':
+                if mesh_obj and was_edit and mesh_obj.mode != 'EDIT':
                     bpy.ops.object.mode_set(mode='EDIT')
             except Exception:
                 pass
@@ -1144,11 +1144,12 @@ class AUTO_REMESHER_OT_build_polyrails_from_edges(bpy.types.Operator):
 
     def execute(self, context):
         try:
-            mesh = p.get_mesh(context).data
+            mesh_obj = p.get_mesh(context)
+            mesh = mesh_obj.data
             layer_id = int(self.selected_layer_id)
 
             # 3) Edge-layer ID to isolate the crease subgraph on edges
-            edge_crease_id_attr = BlenderMeshAttribute(mesh, attr_group="CREASE_ID")
+            edge_crease_id_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID")
 
             nverts = len(mesh.vertices)
             nedges = len(mesh.edges)
@@ -1172,8 +1173,8 @@ class AUTO_REMESHER_OT_build_polyrails_from_edges(bpy.types.Operator):
             edge_ids_layer_mask = (edge_ids == np.int8(layer_id))
             if not np.any(edge_ids_layer_mask):
                 # No rails: write -1s and finish
-                polyrail_id_attr  = BlenderMeshAttribute(mesh, attr_group="POLYRAIL_ID", create=True)
-                polyrail_seq_attr = BlenderMeshAttribute(mesh, attr_group="POLYRAIL_SEQ_ID", create=True)
+                polyrail_id_attr  = BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_ID", create=True)
+                polyrail_seq_attr = BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_SEQ_ID", create=True)
                 polyrail_id_attr.set_data(np.full(nedges, -1, dtype=np.int32))
                 polyrail_seq_attr.set_data(np.full(nedges, -1, dtype=np.int32))
                 self.report({'INFO'}, "No crease edges in this layer.")
@@ -1305,8 +1306,8 @@ class AUTO_REMESHER_OT_build_polyrails_from_edges(bpy.types.Operator):
                         next_rail_id += 1
 
             # 9) Store outputs
-            polyrail_id_attr  = BlenderMeshAttribute(mesh, attr_group="POLYRAIL_ID",  create=True)
-            polyrail_seq_attr = BlenderMeshAttribute(mesh, attr_group="POLYRAIL_SEQ_ID", create=True)
+            polyrail_id_attr  = BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_ID",  create=True)
+            polyrail_seq_attr = BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_SEQ_ID", create=True)
             polyrail_id_attr.set_data(polyrail_id_arr)
             polyrail_seq_attr.set_data(polyrail_seq_arr)
 
@@ -1388,7 +1389,7 @@ class AUTO_REMESHER_OT_merge_parallel_polyrails(bpy.types.Operator):
             layer_id = int(self.selected_layer_id)
 
             # --- Isolate layer edges ---
-            edge_layer_attr = BlenderMeshAttribute(mesh, attr_group="CREASE_ID")
+            edge_layer_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID")
             edge_layer_ids  = edge_layer_attr.get_data().astype(np.int8, copy=False)
             edges_mask      = (edge_layer_ids == np.int8(layer_id))
 
@@ -1397,8 +1398,8 @@ class AUTO_REMESHER_OT_merge_parallel_polyrails(bpy.types.Operator):
                 self.report({'INFO'}, "No crease edges in this layer; nothing to merge.")
                 return {'FINISHED'}
 
-            polyrail_id_attr  = BlenderMeshAttribute(mesh, attr_group="POLYRAIL_ID",  create=True)
-            polyrail_seq_attr = BlenderMeshAttribute(mesh, attr_group="POLYRAIL_SEQ_ID", create=True)
+            polyrail_id_attr  = BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_ID",  create=True)
+            polyrail_seq_attr = BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_SEQ_ID", create=True)
             rail_ids  = polyrail_id_attr.get_data().astype(np.int32, copy=True)
             rail_seq  = polyrail_seq_attr.get_data().astype(np.int32, copy=True)
 
@@ -1848,9 +1849,9 @@ class AUTO_REMESHER_OT_cluster_edges_to_rails(bpy.types.Operator):
             sel_edges = np.where(edges_mask)[0]
             if sel_edges.size == 0:
                 # Write empty attributes to clear stale data
-                BlenderMeshAttribute(mesh, attr_group="POLYRAIL_ID", create=True).set_data(
+                BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_ID", create=True).set_data(
                     np.full(nedges, -1, dtype=np.int32))
-                BlenderMeshAttribute(mesh, attr_group="POLYRAIL_SEQ_ID", create=True).set_data(
+                BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_SEQ_ID", create=True).set_data(
                     np.full(nedges, -1, dtype=np.int32))
                 self.report({'INFO'}, "No edges in the selected layer.")
                 if was_edit: bpy.ops.object.mode_set(mode='EDIT')
@@ -1966,8 +1967,8 @@ class AUTO_REMESHER_OT_cluster_edges_to_rails(bpy.types.Operator):
                 polyrail_seq[eids[order]] = np.arange(eids.size, dtype=np.int32)
 
             # Write attributes
-            BlenderMeshAttribute(mesh, attr_group="POLYRAIL_ID", create=True).set_data(polyrail_id)
-            BlenderMeshAttribute(mesh, attr_group="POLYRAIL_SEQ_ID", create=True).set_data(polyrail_seq)
+            BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_ID", create=True).set_data(polyrail_id)
+            BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_SEQ_ID", create=True).set_data(polyrail_seq)
 
             if was_edit:
                 bmesh.update_edit_mesh(mesh, loop_triangles=False, destructive=False)
@@ -2379,30 +2380,30 @@ def _inspect_attributes(context, obj, me, selected_attr="ALL"):
             # POINT (per-vertex)
             if a.domain == 'POINT' and v_idx is not None:
                 vals = a.get_data()
-                lines.append(f"[POINT]  {name} ({a.type}) v{v_idx} = {_fmt_value(vals[v_idx])}")
+                lines.append(f"[POINT]  {name} ({a.data_type}) v{v_idx} = {_fmt_value(vals[v_idx])}")
 
             # EDGE (per-edge)
             elif a.domain == 'EDGE' and e_idx is not None:
                 vals = a.get_data()
-                lines.append(f"[EDGE]   {name} ({a.type}) e{e_idx} = {_fmt_value(vals[e_idx])}")
+                lines.append(f"[EDGE]   {name} ({a.data_type}) e{e_idx} = {_fmt_value(vals[e_idx])}")
 
             # FACE (per-polygon)
             elif a.domain == 'FACE' and f_idx is not None:
                 vals = a.get_data()
-                lines.append(f"[FACE]   {name} ({a.type}) f{f_idx} = {_fmt_value(vals[f_idx])}")
+                lines.append(f"[FACE]   {name} ({a.data_type}) f{f_idx} = {_fmt_value(vals[f_idx])}")
 
             # CORNER (per-loop / face-corner)
             elif a.domain == 'CORNER':
                 vals = a.get_data()
 
                 if v_idx is not None and loops_for_vertex:
-                    lines.append(f"[CORNER] {name} ({a.type}) for vertex v{v_idx}:")
+                    lines.append(f"[CORNER] {name} ({a.data_type}) for vertex v{v_idx}:")
                     for li in loops_for_vertex:
                         lines.append(f"    loop {li:>6} (face {loop_to_poly[li]}): {_fmt_value(vals[li])}")
 
                 elif f_idx is not None:
                     poly = me.polygons[f_idx]
-                    lines.append(f"[CORNER] {name} ({a.type}) f{f_idx} loops:")
+                    lines.append(f"[CORNER] {name} ({a.data_type}) f{f_idx} loops:")
                     for corner_i, li in enumerate(range(poly.loop_start, poly.loop_start + poly.loop_total)):
                         v_of_loop = me.loops[li].vertex_index
                         lines.append(f"    loop {li:>6} (corner {corner_i} → v{v_of_loop}): {_fmt_value(vals[li])}")
@@ -2475,10 +2476,10 @@ class AUTO_REMESHER_OT_show_polyrails(bpy.types.Operator):
             layer_id = int(self.selected_layer_id)
 
             # --- Read EDGE attributes ---
-            rail_attr = BlenderMeshAttribute(mesh, attr_group="POLYRAIL_ID", create=True)
+            rail_attr = BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_ID", create=True)
             rail_ids_edge = rail_attr.get_data().astype(np.int32, copy=False)  # (E,)
 
-            crease_edge_attr = BlenderMeshAttribute(mesh, attr_group="CREASE_ID", layer_index=max(layer_id, 0)).cast(to_domain="EDGE") \
+            crease_edge_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID", layer_index=max(layer_id, 0)).cast(to_domain="EDGE") \
                                if layer_id >= 0 else None
             if crease_edge_attr is not None:
                 crease_edge_ids = crease_edge_attr.get_data().astype(np.int8, copy=False)
@@ -2504,8 +2505,8 @@ class AUTO_REMESHER_OT_show_polyrails(bpy.types.Operator):
 
             if num_valid_edges == 0:
                 out = np.ones((nloops, 4), dtype=np.float32)
-                BlenderMeshAttribute(mesh, name=self.attr_name, domain="CORNER",
-                                     type="FLOAT_COLOR", create=True).set_data(out)
+                BlenderMeshAttribute(mesh_obj, name=self.attr_name, domain="CORNER",
+                                     data_type="FLOAT_COLOR", create=True).set_data(out)
                 self._activate_color_attr(context, mesh, self.attr_name, was_edit)
                 self.report({'INFO'}, "No polyrails to show for current selection.")
                 return {'FINISHED'}
@@ -2568,8 +2569,8 @@ class AUTO_REMESHER_OT_show_polyrails(bpy.types.Operator):
                     corner_colors[mask_loops] = colors[loop_palette_idx[mask_loops]]
 
             # Write attribute
-            BlenderMeshAttribute(mesh, name=self.attr_name, domain="CORNER",
-                                 type="FLOAT_COLOR", create=True).set_data(corner_colors)
+            BlenderMeshAttribute(mesh_obj, name=self.attr_name, domain="CORNER",
+                                 data_type="FLOAT_COLOR", create=True).set_data(corner_colors)
 
             # Activate for display
             self._activate_color_attr(context, mesh, self.attr_name, was_edit)
