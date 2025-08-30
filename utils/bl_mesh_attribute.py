@@ -229,10 +229,21 @@ class BlenderMeshAttribute:
                 bpy.ops.object.mode_set(mode='EDIT')
 
 
-    def set_data(self, values: np.ndarray):
+    def set_data(self, values: np.ndarray, mask: Optional[np.ndarray] = None):
         attr = self.get_attribute()
         n = len(attr.data)
         values = np.asarray(values)
+
+        if mask is not None:
+            mask = np.asarray(mask, dtype=bool)
+            if mask.shape != (n,):
+                raise ValueError(f"Mask must be shape {(n,)}, got {mask.shape}.")
+            
+            original_data = self.get_data()
+            new_data = np.where(mask[:, None], values, original_data) if self.shape > 1 else np.where(mask, values, original_data)
+            values = new_data
+            
+        # --- Fast path: full overwrite with foreach_set ---
         if self.shape == 1:
             if values.shape != (n,):
                 raise ValueError(f"Expected values shape {(n,)}, got {values.shape}.")
