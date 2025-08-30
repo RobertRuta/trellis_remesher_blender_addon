@@ -1,6 +1,8 @@
 from dataclasses import dataclass
-from typing import Callable, Iterable, Optional, Tuple, List
+from typing import Callable, Optional, Tuple, List
 import numpy as np
+
+from .bl_mesh_attribute import BlenderMeshAttribute
 
 
 @dataclass(frozen=True)
@@ -102,12 +104,9 @@ def set_edge_layer_ids(mesh, data=None, create=True):
     return attr
 
 
-def extract_edge_layer_ids(mesh):
-    attr = get_edge_layer_ids(mesh, create=False)
-    N = len(attr.data)
-    data = np.empty(N, dtype=np.int8)
-    attr.data.foreach_get('value', data)
-    return data
+def extract_edge_layer_ids(mesh_obj):
+    attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID")
+    return attr.get_data()
 
 
 def extract_edge_layer_mask_from_id(mesh, layer_id: int):
@@ -115,11 +114,11 @@ def extract_edge_layer_mask_from_id(mesh, layer_id: int):
     return id_map == layer_id        
 
 
-def extract_corner_layer_ids(mesh):
-    n_corners = len(mesh.loops)
+def extract_corner_layer_ids(mesh_obj):
+    n_corners = len(mesh_obj.data.loops)
     corner_edge_ids = np.empty(n_corners, dtype=np.int32)
-    mesh.loops.foreach_get("edge_index", corner_edge_ids)
-    edge_crease_layer_ids = extract_edge_layer_ids(mesh)
+    mesh_obj.data.loops.foreach_get("edge_index", corner_edge_ids)
+    edge_crease_layer_ids = extract_edge_layer_ids(mesh_obj)
     return edge_crease_layer_ids[corner_edge_ids]
         
 
