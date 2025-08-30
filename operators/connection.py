@@ -1,5 +1,5 @@
 import bpy
-from ..utils.props_accesor import get_props
+from ..utils.props_accessor import get_props
 
 
 class TRELLIS_OT_check_connection(bpy.types.Operator):
