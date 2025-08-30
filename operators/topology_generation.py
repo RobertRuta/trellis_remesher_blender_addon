@@ -1,6 +1,6 @@
 import bpy
 import numpy as np
-from ..utils import props_accesor as p
+from ..utils import props_accessor as p
 from mathutils import kdtree
 
 

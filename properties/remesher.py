@@ -127,6 +127,13 @@ class AutoRemesherRemesherProperties(bpy.types.PropertyGroup):
         update=_toggle_painter,
     )
     
+    # Crease Cleaner
+    edge_crease_attr_to_merge_name: bpy.props.StringProperty(
+        name="Edge Crease Attribute Name",
+        description="The name of the edge crease id attribute to merge creases for.",
+        default=""
+    )
+    
     def add_crease_layer(self, color_rgba, is_active):
         crease_layer = self.crease_layers.add()
         crease_layer.color = color_rgba

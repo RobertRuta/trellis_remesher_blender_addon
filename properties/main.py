@@ -2,6 +2,7 @@ import bpy
 from .server import AutoRemesherServerProperties
 from .generator import AutoRemesherGeneratorProperties
 from .remesher import AutoRemesherRemesherProperties
+from .inspector import AutoRemesherInspectorProperties
 
 
 class AutoRemesherProperties(bpy.types.PropertyGroup):
@@ -10,3 +11,4 @@ class AutoRemesherProperties(bpy.types.PropertyGroup):
     server: bpy.props.PointerProperty(type=AutoRemesherServerProperties)
     generator: bpy.props.PointerProperty(type=AutoRemesherGeneratorProperties)
     remesher: bpy.props.PointerProperty(type=AutoRemesherRemesherProperties)
+    inspector: bpy.props.PointerProperty(type=AutoRemesherInspectorProperties)
