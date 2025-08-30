@@ -5,7 +5,7 @@ import numpy as np
 from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 from ..utils.bl_attributes_manager import get_manager
 
-from ..utils import props_accessor as p, mesh_attribute_accessor as mesh_attr
+from ..utils import mesh_attr_utils as attr_utils, props_accessor as p
 
 
 class AUTO_REMESHER_OT_paint_selected_vertices_red(bpy.types.Operator):
@@ -1071,7 +1071,7 @@ class AUTO_REMESHER_OT_extract_marked_corners_to_points(bpy.types.Operator):
             else:
                 for layer_id in layer_ids:
                     try:
-                        attr = mesh_attr.get_corner_color_layer(mesh, layer_id, create=False)
+                        attr = attr_utils.get_corner_color_layer(mesh, layer_id, create=False)
                     except Exception:
                         # Skip missing attributes silently
                         continue
@@ -2291,8 +2291,8 @@ class AUTO_REMESHER_OT_merge_painted_to_edge_inplace(bpy.types.Operator):
                 pass
             try:
                 layer_id = AUTO_REMESHER_OT_collapse_thick_creases._parse_layer_id_from_attr_name(attr_name)
-                mesh_attr.set_corner_layer_color(mesh, layer_id, data=collapsed.ravel(), edit=False)
-                mesh_attr.display_chosen_layer(mesh, layer_id)
+                attr_utils.set_corner_layer_color(mesh, layer_id, data=collapsed.ravel(), edit=False)
+                attr_utils.display_chosen_layer(mesh, layer_id)
             except Exception:
                 pass
 

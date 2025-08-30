@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Callable, Optional, Tuple, List
 import numpy as np
+import bpy
 
 from .bl_mesh_attribute import BlenderMeshAttribute
 
@@ -120,6 +121,15 @@ def extract_corner_layer_ids(mesh_obj):
     mesh_obj.data.loops.foreach_get("edge_index", corner_edge_ids)
     edge_crease_layer_ids = extract_edge_layer_ids(mesh_obj)
     return edge_crease_layer_ids[corner_edge_ids]
+
+
+def get_corner_mask_from_vertex_mask(mesh: bpy.types.Mesh, vertex_mask: np.ndarray) -> np.ndarray:
+    nL = len(mesh.loops)
+    loop_vert_ids = np.empty(nL, dtype=np.int32)
+    mesh.loops.foreach_get("vertex_index", loop_vert_ids)
+
+    corner_mask = vertex_mask[loop_vert_ids]
+    return corner_mask
         
 
 def extract_corner_layer_mask_for_id(mesh, layer_id: int):

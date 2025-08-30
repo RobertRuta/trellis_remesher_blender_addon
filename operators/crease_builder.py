@@ -8,7 +8,7 @@ from trellis_remesher_blender_addon.utils.bl_attributes_manager import get_manag
 
 from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 from ..utils import props_accessor as p
-from ..utils import mesh_attribute_accessor as mesh_attr
+from ..utils import mesh_attr_utils as attr_utils
 
 
 class AUTO_REMESHER_OT_detect_creases(bpy.types.Operator):
