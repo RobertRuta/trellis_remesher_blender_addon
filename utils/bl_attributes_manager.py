@@ -213,6 +213,7 @@ _MANAGER_MESH_CACHE: Dict[int, AutoRemesherAttributeManager] = {}
 def get_manager(mesh_obj: bpy.types.Object) -> AutoRemesherAttributeManager:
     mesh_obj = ensure_obj_valid_mesh(mesh_obj)
     mid = mesh_obj.as_pointer()
-    if mid not in _MANAGER_MESH_CACHE:
-        _MANAGER_MESH_CACHE[mid] = AutoRemesherAttributeManager(mesh_obj)
-    return _MANAGER_MESH_CACHE[mid]
+    # if mid not in _MANAGER_MESH_CACHE:
+    #     _MANAGER_MESH_CACHE[mid] = AutoRemesherAttributeManager(mesh_obj)
+    # return _MANAGER_MESH_CACHE[mid]
+    return AutoRemesherAttributeManager(mesh_obj)
