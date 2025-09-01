@@ -12,6 +12,38 @@ from ..utils.mesh_attr_utils import get_corner_mask_from_vertex_mask
 
 
 
+def _build_vertex_neighbours(crease_edges, verts_xyz, num_vertices):
+    # Make undirected arcs
+    a = crease_edges[:, 0].astype(np.int32, copy=False)
+    b = crease_edges[:, 1].astype(np.int32, copy=False)
+    origins    = np.concatenate([a, b], axis=0)
+    neighbours = np.concatenate([b, a], axis=0)
+
+    # Sort arcs by source to get CSR slices
+    order = np.argsort(origins, kind='stable')
+    origins    = origins[order]
+    neighbours = neighbours[order]
+
+    # Degrees and offsets
+    degrees = np.bincount(origins, minlength=num_vertices).astype(np.int32, copy=False)
+    offsets = np.zeros(num_vertices + 1, dtype=np.int32)
+    np.cumsum(degrees, out=offsets[1:])
+    
+    return neighbours, offsets, degrees
+
+
+        
+def _get_neighbours(vert_id: int, nbrs, offsets) -> np.ndarray:
+    i0, i1 = offsets[vert_id], offsets[vert_id+1]
+    return nbrs[i0:i1]
+
+
+
+def _degree(vert_id: int, offsets) -> int:
+    return offsets[vert_id+1] - offsets[vert_id]
+
+
+
 class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
     """ Builds and visualises anchors from creased edges """
     bl_idname = "auto_remesher.build_anchor_network"
@@ -64,7 +96,7 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
                 return {'FINISHED'}
             
             # Build vertex adjacency structure
-            neighbours, offsets, degrees = self._build_vertex_neighbours(creased_vert_pairs, verts_xyz, nV)
+            neighbours, offsets, degrees = _build_vertex_neighbours(creased_vert_pairs, verts_xyz, nV)
             
             # Find crease anchors from vertex adjacency structure
             anchored_vert_mask = self._find_anchors(neighbours, offsets, degrees, verts_xyz, self.anchor_angle_threshold, 0)
@@ -90,35 +122,6 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
         except Exception as e:
             self.report({'ERROR'}, f"Failed to build anchor mesh from creases: {e}")
             return {'CANCELLED'}
-                
-
-    def _build_vertex_neighbours(self, crease_edges, verts_xyz, num_vertices):
-        # Make undirected arcs
-        a = crease_edges[:, 0].astype(np.int32, copy=False)
-        b = crease_edges[:, 1].astype(np.int32, copy=False)
-        origins    = np.concatenate([a, b], axis=0)
-        neighbours = np.concatenate([b, a], axis=0)
-
-        # Sort arcs by source to get CSR slices
-        order = np.argsort(origins, kind='stable')
-        origins    = origins[order]
-        neighbours = neighbours[order]
-
-        # Degrees and offsets
-        degrees = np.bincount(origins, minlength=num_vertices).astype(np.int32, copy=False)
-        offsets = np.zeros(num_vertices + 1, dtype=np.int32)
-        np.cumsum(degrees, out=offsets[1:])
-        
-        return neighbours, offsets, degrees
-            
-            
-    def _get_neighbours(self, vert_id: int, nbrs, offsets) -> np.ndarray:
-        i0, i1 = offsets[vert_id], offsets[vert_id+1]
-        return nbrs[i0:i1]
-
-
-    def _degree(self, vert_id: int, offsets) -> int:
-        return offsets[vert_id+1] - offsets[vert_id]
     
 
     def _find_anchors(self,
