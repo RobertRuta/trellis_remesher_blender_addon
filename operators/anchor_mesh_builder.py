@@ -149,6 +149,8 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
 
         # Handle easy degree 1 case
         anchor_mask = (degrees == 1).copy()
+        # TODO: TEMPORARY - REMOVE WHEN DONE DEBUGGING
+        anchor_mask = np.zeros(degrees.shape, dtype=np.bool_)
 
         # Build half-edges (v -> nbr), keep grouped by source
         degrees = offsets[1:] - offsets[:-1]
@@ -190,13 +192,11 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
         for v in candk:
             a, b = off[v], off[v + 1]
             U = u[a:b]
-            # Vectorised dot product
+            # Vectorised dot product of all neighbouring edge directions
             G = U @ U.T
-            # Exclude diagonal from the min by setting to +1
-            np.fill_diagonal(G, 1.0)
-            min_dot = G.min()
-            # Anchor iff the most opposite pair is NOT straight-ish
-            if min_dot > cos_threshold + eps:
+            # Check if largest dot product result is larger than threshold
+            max_dot = G[~np.eye(G.shape[0], dtype=bool)].max()
+            if max_dot > cos_threshold + eps:
                 anchor_mask[v] = True
 
         return anchor_mask
@@ -334,12 +334,10 @@ class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
         # Find triangular and quadrilateral faces
         for v0 in anchor_idx_adjacency:
             for v1 in anchor_idx_adjacency[v0]:
-                if v1 <= v0:
-                    continue
+                if v1 <= v0: continue # Do not duplicate faces
                 
                 for v2 in anchor_idx_adjacency[v1]:
-                    if v2 == v0:
-                        continue
+                    if v2 == v0: continue # Do not return to root vertex
                     
                     # Handle triangle face
                     if v0 in anchor_idx_adjacency[v2]:
@@ -348,14 +346,11 @@ class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
                         if face_key not in processed_faces:
                             new_faces.append(list(triangle_face))
                             processed_faces.add(triangle_face)
-                            break
+                        break
                         
                     for v3 in anchor_idx_adjacency[v2]:
-                        if v3 == v0:
-                            raise RuntimeError("Something is wrong. This is impossible")
-                        
-                        if v3 == v1:
-                            continue                        
+                        if v3 == v0: continue # Is triangle face, and already exists
+                        if v3 == v1: continue # Do not back track, since looking for quad
                         
                         # Handle quad case
                         if v0 in anchor_idx_adjacency[v3]:
@@ -365,7 +360,7 @@ class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
                                 new_faces.append(list(quad_face))
                                 processed_faces.add(face_key)
 
-        return new_verts, new_edges, new_faces  
+        return new_verts, new_edges, new_faces
     
     
     def _create_topology_mesh(self, context, mesh_obj, new_verts, new_edges, new_faces):
