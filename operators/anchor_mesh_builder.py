@@ -17,10 +17,21 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
     bl_idname = "auto_remesher.build_anchor_network"
     bl_label = "Build Anchors"
     
-    
+    anchor_color: bpy.props.FloatVectorProperty(
+        name="color",
+        subtype='COLOR',
+        size=4,
+        min=0.0,
+        max=1.0,
+        default=(0.0, 1.0, 0.0, 1.0)
+    )
+    anchor_angle_threshold: bpy.props.FloatProperty(
+        name="Angle (°)", default=10.0, min=0.0, max=90.0
+    )
+
     def execute(self, context):
         try:
-            mesh_obj = p.get_mesh()
+            mesh_obj = p.get_mesh(context)
             was_edit = mesh_obj.mode == "EDIT"
             if was_edit:
                 bpy.ops.object.mode_set(mode='OBJECT')
@@ -31,7 +42,6 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             edge_crease_attr = BlenderMeshAttribute(mesh_obj, attr_group='CREASE_ID', create=False)
             edge_crease_ids = edge_crease_attr.get_data()
             creased_edge_mask = edge_crease_ids == 0 # TODO: This is a temporary solution. Implement a CREASE_FINAL attr_group
-            creased_edge_ids = np.nonzero(creased_edge_mask)
             
             # Mesh data gathering
             nE = len(mesh.edges)
@@ -54,7 +64,7 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
                 return {'FINISHED'}
             
             # Build vertex adjacency structure
-            neighbours, offsets, degrees = self._build_vertex_neighbours(creased_edge_mask, verts_xyz, nV)
+            neighbours, offsets, degrees = self._build_vertex_neighbours(creased_vert_pairs, verts_xyz, nV)
             
             anchored_vert_mask = self._find_anchors(neighbours, offsets, degrees, verts_xyz, self.anchor_angle_threshold, 0)
             anchor_ids = np.full(nV, -1, dtype=np.int32)
@@ -63,12 +73,16 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             anchor_ids_attr.set_data(anchor_ids)
             
             # Now paint anchors
-            corner_mask = get_corner_mask_from_vertex_mask(mesh, anchored_vert_mask)
-            anchor_color_attr = BlenderMeshAttribute(mesh_obj, attr_group='ANCHOR_COLOR')
-            white = np.ones(nL * 4, dtype=np.float16).reshape(-1, 4)
-            color_data = np.where(corner_mask, self.anchor_color, white)
+            corner_mask = get_corner_mask_from_vertex_mask(mesh, anchored_vert_mask)  # (nL,)
+            anchor_color_attr = BlenderMeshAttribute(mesh_obj, attr_group='COLOR_ANCHOR')
+
+            color_data = np.ones((nL, 4), dtype=np.float32)
+            color_data[corner_mask] = np.asarray(self.anchor_color)
+
             anchor_color_attr.set_data(color_data)
             anchor_color_attr.try_display(corner_mask)
+            
+            return {'FINISHED'}
 
         except Exception as e:
             self.report({'ERROR'}, f"Failed to build anchor mesh from creases: {e}")
@@ -102,69 +116,81 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
 
     def _degree(self, vert_id: int, offsets) -> int:
         return offsets[vert_id+1] - offsets[vert_id]
+    
 
-
-    def _find_anchors(self, neighbours: np.ndarray, offsets: np.ndarray, degrees: np.ndarray,
+    def _find_anchors(self,
+                    neighbours: np.ndarray,
+                    offsets: np.ndarray,
+                    degrees: np.ndarray,
                     verts_xyz: np.ndarray,
-                    anchor_angle_threshold: float = 20.0, seg_len_min: float = 0.0) -> np.ndarray:
+                    anchor_angle_threshold: float = 20.0,
+                    seg_len_min: float = 0.0) -> np.ndarray:
         """
-        Finds anchors and returns a boolean mask over vertex ids.
-
-        An anchor is a creased vertex on the mesh satisfying one of the following:
-        * Vertex has only one connected crease edge (degree == 1)
-        * Vertex has at least two connected creased edges whose direction vectors
-            are misaligned by at least `anchor_angle_threshold` degrees
+        Anchor if:
+        * degree == 1  (endpoint), OR
+        * degree >= 2 and there is NO pair of incident edges that is within `th`
+            degrees of 180° (i.e., no pair with dot <= -cos(th)).
         """
-        # Precompute cosine threshold for a "sharp enough" turn
-        cos_thr = float(np.cos(np.deg2rad(anchor_angle_threshold)))
+        V = int(degrees.shape[0])
+        if verts_xyz.ndim == 1:
+            verts_xyz = verts_xyz.reshape(-1, 3)
+        verts_xyz = np.asarray(verts_xyz, dtype=np.float32, order='C')
 
-        # Initialise: degree-1 vertices are anchors by definition
-        anchor_mask = (degrees == 1)
+        th = float(anchor_angle_threshold)
+        # Within th degrees of 180 degrees cos threshold
+        cos_threshold = -np.cos(np.deg2rad(th))
+        eps = 1e-6
 
-        # Candidates needing angle checks: degree >= 2
-        cand = np.where(degrees >= 2)[0]
+        # Handle easy degree 1 case
+        anchor_mask = (degrees == 1).copy()
+
+        # Build half-edges (v -> nbr), keep grouped by source
+        degrees = offsets[1:] - offsets[:-1]
+        src = np.repeat(np.arange(V, dtype=np.int32), degrees)
+        if src.size == 0:
+            return anchor_mask
+
+        nbr = neighbours.astype(np.int32, copy=False)
+        d = verts_xyz[nbr] - verts_xyz[src]
+        seg_len = np.linalg.norm(d, axis=1)
+        valid = seg_len > float(seg_len_min)
+        if not np.any(valid):
+            return anchor_mask
+
+        src = src[valid]
+        u = (d[valid] / seg_len[valid, None]).astype(np.float32, copy=False)
+
+        # Rebuild compact CSR on filtered half-edges
+        counts = np.bincount(src, minlength=V)
+        off = np.empty(V + 1, dtype=np.int64)
+        off[0] = 0
+        np.cumsum(counts, out=off[1:])
+
+        # Process only verts that still have >=2 valid incident edges
+        cand = np.flatnonzero((degrees >= 2) & (counts >= 2))
         if cand.size == 0:
             return anchor_mask
 
-        # Reshape vert coords array to an array of 3D vectors
-        if verts_xyz.ndim == 1:
-            verts_xyz = verts_xyz.reshape(-1, 3)
+        # Degree == 2: one dot test per vertex
+        cand2 = cand[counts[cand] == 2]
+        if cand2.size:
+            s = off[cand2]
+            dots2 = (u[s] * u[s + 1]).sum(axis=1)
+            # Anchor iff NOT straight-ish
+            anchor_mask[cand2] |= (dots2 > cos_threshold + eps)
 
-        # For each candidate vertex, compute the maximum pairwise misalignment
-        for v in cand:
-            nbrs = self._get_neighbours(v, neighbours, offsets)
-            if nbrs.size < 2:
-                continue
-
-            # Gather unit direction vectors of incident edges at v
-            pos = verts_xyz[v]
-            directions = []
-            for nbr in nbrs:
-                nbr_pos = verts_xyz[nbr]
-                direction = nbr_pos - pos
-                d = float(np.linalg.norm(direction))
-                if d <= seg_len_min:
-                    continue
-                directions.append(direction / d)
-
-            # If we filtered all neighbors out due to seg_len_min, skip
-            if len(directions) < 2:
-                continue
-
-            # Compute maximum misalignment: min(dot) across all pairs
-            # (since smaller dot => larger angle). If any pair’s dot <= cos_thr → anchor.
-            # For small degrees this is cheap; typical crease nodes have low valence.
-            is_anchor_here = False
-            k = len(directions)
-            for i in range(k - 1):
-                di = directions[i]
-                # micro-optim: vectorised against the remaining dirs
-                dots = np.clip(np.dot(directions[i+1:], di), -1.0, 1.0)
-                if np.any(dots <= cos_thr):
-                    is_anchor_here = True
-                    break
-
-            if is_anchor_here:
+        # Degree >= 3: check the most opposite pair (min dot)
+        candk = cand[counts[cand] >= 3]
+        for v in candk:
+            a, b = off[v], off[v + 1]
+            U = u[a:b]
+            # Vectorised dot product
+            G = U @ U.T
+            # Exclude diagonal from the min by setting to +1
+            np.fill_diagonal(G, 1.0)
+            min_dot = G.min()
+            # Anchor iff the most opposite pair is NOT straight-ish
+            if min_dot > cos_threshold + eps:
                 anchor_mask[v] = True
 
         return anchor_mask
