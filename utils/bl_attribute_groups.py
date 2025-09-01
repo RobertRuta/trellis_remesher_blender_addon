@@ -21,6 +21,8 @@ class AutoRemesherAttrGroups:
     COLOR_FINAL     = _AutoRemesherAttrGroup('final_color',   'CORNER', 'BYTE_COLOR', False, "")
     DISPLAY         = _AutoRemesherAttrGroup('display_color', 'CORNER', 'BYTE_COLOR', False, "")
     CREASE_DEGREE   = _AutoRemesherAttrGroup('crease_degree', 'CORNER', 'INT8',       True, "")
+    ANCHOR_ID       = _AutoRemesherAttrGroup('anchor_id',     'POINT',  'INT8',       False, "")
+    COLOR_ANCHOR    = _AutoRemesherAttrGroup('anchor_color',  'CORNER', 'BYTE_COLOR', False, "")
     POLYRAIL_ID     = _AutoRemesherAttrGroup('polyrail_id',   'EDGE',   'INT',        False, "")
     POLYRAIL_SEQ_ID = _AutoRemesherAttrGroup('polyrail_seq',  'EDGE',   'INT',        False, "")
 

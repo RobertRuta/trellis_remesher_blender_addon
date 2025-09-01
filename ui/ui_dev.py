@@ -20,6 +20,7 @@ class VIEW3D_PT_testing_panel(bpy.types.Panel):
         
         self.draw_utils(rprops, layout)
         self.draw_polyrail_tools(rprops, layout)
+        self.draw_anchor_tools(rprops, layout)
         
     def draw_utils(self, rprops, ui_parent):
         utils_box = ui_parent.box()
@@ -82,6 +83,13 @@ class VIEW3D_PT_testing_panel(bpy.types.Panel):
             opc.selected_layer_id = int(rprops.active_crease_layer_display)
         except Exception:
             opc.selected_layer_id = -1
+        
+        
+    def draw_anchor_tools(self, rprops, ui_parent):
+        anchor_box = ui_parent.box()
+        # Add color picker here
+        ...
+        anchor_box.operator("auto_remesher.build_anchor_network", text="Build Anchors")
 
 
 
