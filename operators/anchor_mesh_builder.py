@@ -66,7 +66,10 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             # Build vertex adjacency structure
             neighbours, offsets, degrees = self._build_vertex_neighbours(creased_vert_pairs, verts_xyz, nV)
             
+            # Find crease anchors from vertex adjacency structure
             anchored_vert_mask = self._find_anchors(neighbours, offsets, degrees, verts_xyz, self.anchor_angle_threshold, 0)
+            
+            # Save anchor data to mesh
             anchor_ids = np.full(nV, -1, dtype=np.int32)
             anchor_ids = np.where(anchored_vert_mask, 0, anchor_ids)
             anchor_ids_attr = BlenderMeshAttribute(mesh_obj, attr_group='ANCHOR_ID', layer_index=0, create=True)
