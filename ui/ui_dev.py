@@ -90,6 +90,7 @@ class VIEW3D_PT_testing_panel(bpy.types.Panel):
         # Add color picker here
         ...
         anchor_box.operator("auto_remesher.build_anchor_network", text="Build Anchors")
+        anchor_box.operator("auto_remesher.build_topology_from_anchors", text="Build Topology From Anchors")
 
 
 

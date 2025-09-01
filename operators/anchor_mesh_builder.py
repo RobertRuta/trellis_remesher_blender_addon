@@ -200,3 +200,188 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
                 anchor_mask[v] = True
 
         return anchor_mask
+
+
+
+class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
+    bl_idname = "auto_remesher.build_topology_from_anchors"
+    bl_label = "Build Anchor Topology"
+    
+    
+    def execute(self, context):
+        try:
+            mesh_obj = p.get_mesh(context)
+            was_edit = mesh_obj.mode == "EDIT"
+            if was_edit:
+                bpy.ops.object.mode_set(mode='OBJECT')
+            
+            mesh = mesh_obj.data
+            
+            # Get anchor data
+            anchor_attr = BlenderMeshAttribute(mesh_obj, attr_group="ANCHOR_ID")
+            vert_anchor_ids = anchor_attr.get_data().astype(np.int32)
+            anchored_vert_mask = vert_anchor_ids > -1
+            
+            if not np.any(anchored_vert_mask):
+                self.report({'WARNING'}, "No anchors found. Build anchors first.")
+                return {'FINISHED'}
+            
+            # Get creased edge data
+            edge_crease_attr = BlenderMeshAttribute(mesh_obj, attr_group='CREASE_ID', create=False)
+            edge_crease_ids = edge_crease_attr.get_data()
+            creased_edge_mask = edge_crease_ids == 0  # TODO: This is a temporary solution
+            
+            # Mesh data gathering
+            nE = len(mesh.edges)
+            nV = len(mesh.vertices)
+            
+            # Get vertex coordinates
+            verts_xyz = np.empty(nV * 3, dtype=np.float32)
+            mesh.vertices.foreach_get('co', verts_xyz)
+            verts_xyz = verts_xyz.reshape(-1, 3)
+            
+            # Get edge vertex pairs
+            edge_vert_ids = np.empty(nE * 2, dtype=np.int32)
+            mesh.edges.foreach_get('vertices', edge_vert_ids)
+            edge_vert_ids = edge_vert_ids.reshape(-1, 2)
+            
+            creased_vert_pairs = edge_vert_ids[creased_edge_mask]
+            num_creased_edges = creased_vert_pairs.shape[0]
+            
+            if num_creased_edges == 0:
+                self.report({'WARNING'}, "No creased edges detected. Run crease detection first.")
+                return {'FINISHED'}
+            
+            # Build vertex adjacency structure for creased edges
+            neighbours, offsets, degrees = _build_vertex_neighbours(creased_vert_pairs, None, nV)
+            
+            # Build topology mesh data directly
+            new_verts, new_edges, new_faces = self._build_anchor_topology(
+                anchored_vert_mask, neighbours, offsets, verts_xyz
+            )
+            
+            # Create mesh object
+            self._create_topology_mesh(context, mesh_obj, new_verts, new_edges, new_faces)
+            
+            # Report results
+            num_anchors = len(new_verts)
+            self.report({'INFO'}, f"Created topology mesh with {num_anchors} anchors, {len(new_edges)} edges, {len(new_faces)} faces")
+            
+            return {'FINISHED'}
+            
+        except Exception as e:
+            self.report({'ERROR'}, f"Failed to build anchor topology: {e}")
+            return {'CANCELLED'}
+
+
+    # Note: A vid is a vertex id, as defined by Blender's mesh api
+    def _build_anchor_topology(self, anchored_vert_mask, neighbours, offsets, verts_xyz):
+        """ Build clean topology shell from anchors and vertex adjacency information. """
+        # Get anchor indices and create mapping
+        anchored_vert_ids = np.where(anchored_vert_mask)[0]
+        vid_to_anchor_idx = {vid: new_idx for new_idx, vid in enumerate(anchored_vert_ids)}
+        
+        # Create vertices (anchor positions only)
+        new_verts = [verts_xyz[vid].tolist() for vid in anchored_vert_ids]
+        
+        # Build anchor adjacency efficiently
+        anchor_vid_adjacency = {vid: set() for vid in anchored_vert_ids}
+        
+        # For each anchor, traverse crease network to find connected anchors
+        for start_anchor_vid in anchored_vert_ids:
+            visited = set([start_anchor_vid])
+            queue = [start_anchor_vid]
+            
+            while queue:
+                current_vid = queue.pop(0)
+                neighbour_vids = _get_neighbours(current_vid, neighbours, offsets)
+                
+                for neighbour_vid in neighbour_vids:
+                    if neighbour_vid in visited:
+                        continue
+                    visited.add(neighbour_vid)
+                    # Vids are vert ids which index the vert mask
+                    if anchored_vert_mask[neighbour_vid]:
+                        # Found connected anchor
+                        anchor_vid_adjacency[start_anchor_vid].add(neighbour_vid)
+                    else:
+                        # Continue traversing through non-anchor vertex
+                        queue.append(neighbour_vid)
+        
+        # Build edges from adjacency
+        new_edges = []
+        processed_edges = set()
+        
+        for vid, neighbour_vids in anchor_vid_adjacency.items():
+            start_idx = vid_to_anchor_idx[vid]
+            for neighbour_vid in neighbour_vids:
+                end_idx = vid_to_anchor_idx[neighbour_vid]
+                edge_pair = tuple(sorted([start_idx, end_idx]))
+                if edge_pair not in processed_edges:
+                    new_edges.append([start_idx, end_idx])
+                    processed_edges.add(edge_pair)
+        
+        # Build faces by finding minimal cycles
+        new_faces = []
+        processed_faces = set()
+        
+        # Convert adjacency to use new indices for face finding
+        anchor_idx_adjacency = {}
+        for vid, neighbour_vids in anchor_vid_adjacency.items():
+            anchor_idx = vid_to_anchor_idx[vid]
+            anchor_idx_adjacency[anchor_idx] = {vid_to_anchor_idx[vid] for vid in neighbour_vids}
+        
+        # Find triangular and quadrilateral faces
+        for v0 in anchor_idx_adjacency:
+            for v1 in anchor_idx_adjacency[v0]:
+                if v1 <= v0:
+                    continue
+                
+                for v2 in anchor_idx_adjacency[v1]:
+                    if v2 == v0:
+                        continue
+                    
+                    # Handle triangle face
+                    if v0 in anchor_idx_adjacency[v2]:
+                        triangle_face = (v0, v1, v2)
+                        face_key = tuple(sorted(triangle_face))
+                        if face_key not in processed_faces:
+                            new_faces.append(list(triangle_face))
+                            processed_faces.add(triangle_face)
+                            break
+                        
+                    for v3 in anchor_idx_adjacency[v2]:
+                        if v3 == v0:
+                            raise RuntimeError("Something is wrong. This is impossible")
+                        
+                        if v3 == v1:
+                            continue                        
+                        
+                        # Handle quad case
+                        if v0 in anchor_idx_adjacency[v3]:
+                            quad_face = (v0, v1, v2, v3)
+                            face_key = tuple(sorted(quad_face))
+                            if face_key not in processed_faces:
+                                new_faces.append(list(quad_face))
+                                processed_faces.add(face_key)
+
+        return new_verts, new_edges, new_faces  
+    
+    
+    def _create_topology_mesh(self, context, mesh_obj, new_verts, new_edges, new_faces):
+        """
+        Create the topology mesh object from the provided mesh data.
+        """
+        # Create the new mesh
+        topo_name = f"{mesh_obj.name}_AnchorTopology"
+        new_me = bpy.data.meshes.new(topo_name)
+        new_me.from_pydata(new_verts, new_edges, new_faces)
+        new_me.update()
+        
+        new_obj = bpy.data.objects.new(topo_name, new_me)
+        new_obj.matrix_world = mesh_obj.matrix_world.copy()
+        context.collection.objects.link(new_obj)
+        
+        # Set display properties
+        new_obj.display_type = 'SOLID'
+        new_obj.show_in_front = False
