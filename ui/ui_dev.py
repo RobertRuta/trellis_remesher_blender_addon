@@ -91,6 +91,7 @@ class VIEW3D_PT_testing_panel(bpy.types.Panel):
         ...
         anchor_box.operator("auto_remesher.build_anchor_network", text="Build Anchors")
         anchor_box.operator("auto_remesher.build_topology_from_anchors", text="Build Topology From Anchors")
+        anchor_box.operator("auto_remesher.project_creased_from_anchor_endpoints", text="Close Crease Gaps")
 
 
 

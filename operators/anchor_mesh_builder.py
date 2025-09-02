@@ -396,10 +396,143 @@ class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
         
         
 
-# class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator):
-#     bl_idname = "auto_remesher.project_creased_from_anchor_endpoints"
-#     bl_label = "Project Creases"
+class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator):
+    bl_idname = "auto_remesher.project_creased_from_anchor_endpoints"
+    bl_label = "Project Creases"
+
+
+    def execute(self, context):
+        try:
+            mesh_obj = p.get_mesh(context)
+            mesh = mesh_obj.data
+            crease_ids_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID")
+            crease_ids = crease_ids_attr.get_data()
+            creased_edge_ids = np.nonzero(crease_ids > -1)
+
+            edge_vert_ids = np.empty(len(mesh.edges) * 2, dtype=np.int32)
+            mesh.edges.foreach_get("vertices", edge_vert_ids)
+            edge_vert_ids = edge_vert_ids.reshape(-1, 2)
+
+            num_verts = len(mesh.vertices)
+            vert_crease_ids = np.full(num_verts, -1, dtype=np.int32)
+
+            # Repeat crease_ids for both vertices of each edge
+            edge_creases_repeated = np.repeat(crease_ids, 2)
+            all_verts = edge_vert_ids.ravel()
+
+            # Take max crease ID per vertex
+            np.maximum.at(vert_crease_ids, all_verts, edge_creases_repeated)            
+
+            verts_xyz = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+            mesh.vertices.foreach_get("co", verts_xyz)
+            verts_xyz = verts_xyz.reshape(-1, 3)
+
+            anchor_ids_attr = BlenderMeshAttribute(mesh_obj, attr_group="ANCHOR_ID")
+            anchor_ids = anchor_ids_attr.get_data()
+
+            endpoint_anchor_mask = anchor_ids == 1
+            endpoint_anchor_ids = np.where(endpoint_anchor_mask)[0]
+
+            neighbours, offsets, degrees = _build_vertex_neighbours(edge_vert_ids, verts_xyz, len(mesh.vertices))
+
+            paths = [self._trace_to_crease(v_id, vert_crease_ids, neighbours, offsets, degrees, verts_xyz) for v_id in endpoint_anchor_ids]
+            
+            new_creased_edge_ids, new_anchored_vert_ids = self._parse_paths_into_attribute_data(paths, edge_vert_ids)
+            
+            updated_anchor_ids = anchor_ids.copy()
+            updated_anchor_ids[new_anchored_vert_ids] = 3 # TODO: Will not always be 3, can sometimes be 2 so needs a fix.
+            anchor_ids_attr.set_data(updated_anchor_ids)
+            
+            updated_crease_ids = crease_ids.copy()
+            updated_crease_ids[new_creased_edge_ids] = 0 # TODO: Temporary. Will not work with more layers.
+            crease_ids_attr.set_data(updated_crease_ids)
+
+            return {"FINISHED"}
+
+        except Exception as e:
+            self.report({"ERROR"}, f"Failed to project creases: {e}")
+            return {"CANCELLED"}
     
-    
-#     def execute(self, context):
         
+    def _trace_to_crease(self, start_vert_id, vert_crease_ids, neighbours, offsets, degrees, verts_xyz,):
+        """
+        Trace from an endpoint anchor vertex along the edge most aligned with
+        the creased edge until a crease is hit.
+
+        Returns:
+            path (list[int]): vertex ids visited
+            hit_vert (int or None): vertex id of crease hit, or None if not found
+        """
+        start_nbrs = _get_neighbours(start_vert_id, neighbours, offsets)
+
+        # Mask: which neighbours are creased
+        creased_nbr_mask = vert_crease_ids[start_nbrs] > -1
+        nbr_crease_count = np.count_nonzero(creased_nbr_mask)
+        if nbr_crease_count != 1:
+            # raise RuntimeError(
+            #     "Anchor is not an endpoint, since more than 1 creased vert found in neighbours."
+            # )
+            return
+
+        # Get the single creased neighbour
+        crease_nbr_idx = np.nonzero(creased_nbr_mask)[0][0]
+        crease_nbr_id = start_nbrs[crease_nbr_idx]
+        
+        path = [crease_nbr_id, start_vert_id]
+        
+        current_vert_id  = start_vert_id
+        current_vert_xyz = verts_xyz[current_vert_id]
+        prev_vert_xyz    = verts_xyz[crease_nbr_id]
+        prev_dir         = current_vert_xyz - prev_vert_xyz
+        prev_dir         = prev_dir / np.linalg.norm(prev_dir)
+        itt = 0
+        
+        while vert_crease_ids[current_vert_id] == -1 or itt == 0:
+            itt += 1
+            neighbour_ids  = _get_neighbours(current_vert_id, neighbours, offsets)
+            neighbours_xyz = verts_xyz[neighbour_ids]
+            neighbour_dirs = neighbours_xyz - current_vert_xyz
+            neighbour_dirs = neighbour_dirs / np.linalg.norm(neighbour_dirs, axis=1, keepdims=True) # Normalise to unit vector directions
+            
+            cos = neighbour_dirs @ prev_dir
+            if np.max(cos) < 0.99: # Threshold
+                return None
+            
+            neighbour_choice_idx = np.argmax(cos)
+            neighbour_id = neighbour_ids[neighbour_choice_idx]
+            
+            if neighbour_id in path:
+                raise RuntimeError("Something is wrong.")
+            
+            path.append(neighbour_id)
+            
+            prev_dir = neighbour_dirs[neighbour_choice_idx]
+            current_vert_id = neighbour_id
+            current_vert_xyz = neighbours_xyz[neighbour_choice_idx]
+    
+        return path
+
+
+    def _parse_paths_into_attribute_data(self, paths: list, edge_vert_ids: np.ndarray):
+        # Build reverse mapping: frozenset({v0, v1}) -> edge_id
+        edge_map = {frozenset(pair): idx for idx, pair in enumerate(edge_vert_ids)}
+
+        new_creased_edge_ids = []
+        new_anchor_ids = []
+
+        for path in paths:
+            if path is None:
+                continue
+
+            # Anchor ID is the last vertex in the path
+            anchor_id = path[-1]
+            new_anchor_ids.append(anchor_id)
+
+            # Convert consecutive vertex pairs into edge IDs
+            for v0, v1 in zip(path[:-1], path[1:]):
+                edge_id = edge_map.get(frozenset((v0, v1)))
+                if edge_id is None:
+                    raise RuntimeError(f"Edge not found for pair ({v0}, {v1})")
+                new_creased_edge_ids.append(edge_id)
+
+        return np.array(new_creased_edge_ids, dtype=np.int32), np.array(new_anchor_ids, dtype=np.int32)
