@@ -123,13 +123,17 @@ def extract_corner_layer_ids(mesh_obj):
     return edge_crease_layer_ids[corner_edge_ids]
 
 
-def get_corner_mask_from_vertex_mask(mesh: bpy.types.Mesh, vertex_mask: np.ndarray) -> np.ndarray:
+def get_corner_vals_from_vertex_vals(mesh: bpy.types.Mesh, vertex_mask: np.ndarray) -> np.ndarray:
+    return get_corner_vals_from_vertex_vals(mesh, vertex_mask)
+
+
+def get_corner_vals_from_vertex_vals(mesh: bpy.types.Mesh, vertex_vals: np.ndarray) -> np.ndarray:
     nL = len(mesh.loops)
     loop_vert_ids = np.empty(nL, dtype=np.int32)
     mesh.loops.foreach_get("vertex_index", loop_vert_ids)
 
-    corner_mask = vertex_mask[loop_vert_ids]
-    return corner_mask
+    corner_vals = vertex_vals[loop_vert_ids]
+    return corner_vals
         
 
 def extract_corner_layer_mask_for_id(mesh, layer_id: int):
