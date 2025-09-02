@@ -8,7 +8,7 @@ import numpy as np
 
 from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 from ..utils import props_accessor as p
-from ..utils.mesh_attr_utils import get_corner_mask_from_vertex_mask
+from ..utils.mesh_attr_utils import get_corner_vals_from_vertex_vals
 
 
 
@@ -99,23 +99,31 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             neighbours, offsets, degrees = _build_vertex_neighbours(creased_vert_pairs, verts_xyz, nV)
             
             # Find crease anchors from vertex adjacency structure
-            anchored_vert_mask = self._find_anchors(neighbours, offsets, degrees, verts_xyz, self.anchor_angle_threshold, 0)
+            anchor_ids = self._find_anchors(neighbours, offsets, degrees, verts_xyz, self.anchor_angle_threshold, 0)
             
-            # Save anchor data to mesh
-            anchor_ids = np.full(nV, -1, dtype=np.int32)
-            anchor_ids = np.where(anchored_vert_mask, 0, anchor_ids)
+            # Save anchor data to mesh attribute
             anchor_ids_attr = BlenderMeshAttribute(mesh_obj, attr_group='ANCHOR_ID', layer_index=0, create=True)
             anchor_ids_attr.set_data(anchor_ids)
             
             # Now paint anchors
-            corner_mask = get_corner_mask_from_vertex_mask(mesh, anchored_vert_mask)  # (nL,)
+            anchored_vert_mask = anchor_ids > -1
+            corner_anchor_ids = get_corner_vals_from_vertex_vals(mesh, anchor_ids)
             anchor_color_attr = BlenderMeshAttribute(mesh_obj, attr_group='COLOR_ANCHOR')
 
             color_data = np.ones((nL, 4), dtype=np.float32)
-            color_data[corner_mask] = np.asarray(self.anchor_color)
+            anchor_id_color_map = np.array([
+                (1, 1, 1, 1),  # -1 → white
+                (1, 1, 1, 1),  #  0 → white
+                (1, 0, 0, 1),  #  1 → red
+                (0, 1, 0, 1),  #  2 → green
+                (0, 1, 0, 1),  #  3 → green
+            ], dtype=np.float32)
+            
+            color_data = anchor_id_color_map[corner_anchor_ids + 1]
+            color_mask = color_data.sum(axis=1) < 4
 
             anchor_color_attr.set_data(color_data)
-            anchor_color_attr.try_display(corner_mask)
+            anchor_color_attr.try_display(color_mask)
             
             return {'FINISHED'}
 
@@ -148,22 +156,20 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
         eps = 1e-6
 
         # Handle easy degree 1 case
-        anchor_mask = (degrees == 1).copy()
-        # TODO: TEMPORARY - REMOVE WHEN DONE DEBUGGING
-        anchor_mask = np.zeros(degrees.shape, dtype=np.bool_)
+        deg1_anchor_mask = (degrees == 1).copy()
 
         # Build half-edges (v -> nbr), keep grouped by source
         degrees = offsets[1:] - offsets[:-1]
         src = np.repeat(np.arange(V, dtype=np.int32), degrees)
         if src.size == 0:
-            return anchor_mask
+            return deg1_anchor_mask
 
         nbr = neighbours.astype(np.int32, copy=False)
         d = verts_xyz[nbr] - verts_xyz[src]
         seg_len = np.linalg.norm(d, axis=1)
         valid = seg_len > float(seg_len_min)
         if not np.any(valid):
-            return anchor_mask
+            return deg1_anchor_mask
 
         src = src[valid]
         u = (d[valid] / seg_len[valid, None]).astype(np.float32, copy=False)
@@ -177,18 +183,20 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
         # Process only verts that still have >=2 valid incident edges
         cand = np.flatnonzero((degrees >= 2) & (counts >= 2))
         if cand.size == 0:
-            return anchor_mask
+            return deg1_anchor_mask
 
         # Degree == 2: one dot test per vertex
         cand2 = cand[counts[cand] == 2]
+        deg2_anchor_mask = np.zeros(V, dtype=np.bool_) 
         if cand2.size:
             s = off[cand2]
             dots2 = (u[s] * u[s + 1]).sum(axis=1)
             # Anchor iff NOT straight-ish
-            anchor_mask[cand2] |= (dots2 > cos_threshold + eps)
+            deg2_anchor_mask[cand2] |= (dots2 > cos_threshold + eps)
 
         # Degree >= 3: check the most opposite pair (min dot)
         candk = cand[counts[cand] >= 3]
+        degk_anchor_mask = np.zeros(V, dtype=np.bool_)
         for v in candk:
             a, b = off[v], off[v + 1]
             U = u[a:b]
@@ -197,9 +205,14 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             # Check if largest dot product result is larger than threshold
             max_dot = G[~np.eye(G.shape[0], dtype=bool)].max()
             if max_dot > cos_threshold + eps:
-                anchor_mask[v] = True
+                degk_anchor_mask[v] = True
 
-        return anchor_mask
+        anchor_ids = np.full(V, -1, dtype=np.int8)
+        anchor_ids[deg1_anchor_mask] = 1
+        anchor_ids[deg2_anchor_mask] = 2
+        anchor_ids[degk_anchor_mask] = 3
+        
+        return anchor_ids
 
 
 
@@ -380,3 +393,13 @@ class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
         # Set display properties
         new_obj.display_type = 'SOLID'
         new_obj.show_in_front = False
+        
+        
+
+# class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator):
+#     bl_idname = "auto_remesher.project_creased_from_anchor_endpoints"
+#     bl_label = "Project Creases"
+    
+    
+#     def execute(self, context):
+        
