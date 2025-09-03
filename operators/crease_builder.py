@@ -41,6 +41,8 @@ class AUTO_REMESHER_OT_detect_creases(bpy.types.Operator):
             # Iterate over edges in mesh and set crease layer
             detected = 0
             for e in bm.edges:
+                if e.index == 8700:
+                    pass # TODO: Remove Breakpoint catch
                 detected_layer = -1  # -1 means no layer assigned
                 is_boundary = False
                 attached_faces = e.link_faces
