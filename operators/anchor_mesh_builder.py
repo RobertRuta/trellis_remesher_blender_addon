@@ -99,77 +99,99 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             neighbours, offsets, degrees = _build_vertex_neighbours(creased_vert_pairs, verts_xyz, nV)
             
             # Find crease anchors from vertex adjacency structure
-            anchor_ids = self._find_anchors(neighbours, offsets, degrees, verts_xyz, self.anchor_angle_threshold, 0)
-            
+            anchor_ids, deg_anchor_mask = self._find_anchors(
+                neighbours,
+                offsets,
+                degrees,
+                verts_xyz,
+                self.anchor_angle_threshold,
+                0,
+            )
+
             # Save anchor data to mesh attribute
-            anchor_ids_attr = BlenderMeshAttribute(mesh_obj, attr_group='ANCHOR_ID', layer_index=0, create=True)
+            anchor_ids_attr = BlenderMeshAttribute(
+                mesh_obj, attr_group="ANCHOR_ID", layer_index=0, create=True
+            )
             anchor_ids_attr.set_data(anchor_ids)
-            
+
             # Now paint anchors
             anchored_vert_mask = anchor_ids > -1
             corner_anchor_ids = get_corner_vals_from_vertex_vals(mesh, anchor_ids)
-            anchor_color_attr = BlenderMeshAttribute(mesh_obj, attr_group='COLOR_ANCHOR')
+            anchor_color_attr = BlenderMeshAttribute(mesh_obj, attr_group="COLOR_ANCHOR")
 
-            color_data = np.ones((nL, 4), dtype=np.float32)
-            anchor_id_color_map = np.array([
-                (1, 1, 1, 1),  # -1 → white
-                (1, 1, 1, 1),  #  0 → white
-                (1, 0, 0, 1),  #  1 → red
-                (0, 1, 0, 1),  #  2 → green
-                (0, 1, 0, 1),  #  3 → green
-            ], dtype=np.float32)
-            
+            # Build a color map dynamically based on max degree
+            max_degree = anchor_ids.max() if anchor_ids.size else -1
+
+            # Default: -1 and 0 → white
+            anchor_id_color_map = [(1, 1, 1, 1), (1, 1, 1, 1)]
+
+            # Degree 1 → red
+            if max_degree >= 1:
+                anchor_id_color_map.append((1, 0, 0, 1))
+            # Degree 2 → green
+            if max_degree >= 2:
+                anchor_id_color_map.append((0, 1, 0, 1))
+            # Degree 3 → blue
+            if max_degree >= 3:
+                anchor_id_color_map.append((0, 0, 1, 1))
+            # Degree 4+ → assign distinct colors or cycle
+            for d in range(4, max_degree + 1):
+                # Example: cycle through HSV or just pick some distinct colors
+                anchor_id_color_map.append(((d % 2), (d % 3) / 2.0, (d % 4) / 3.0, 1))
+
+            anchor_id_color_map = np.array(anchor_id_color_map, dtype=np.float32)
+
+            # Map corner anchor IDs to colors
             color_data = anchor_id_color_map[corner_anchor_ids + 1]
+
+            # Mask: only show non-white anchors
             color_mask = color_data.sum(axis=1) < 4
 
             anchor_color_attr.set_data(color_data)
             anchor_color_attr.try_display(color_mask)
-            
-            return {'FINISHED'}
+
+            return {"FINISHED"}
 
         except Exception as e:
             self.report({'ERROR'}, f"Failed to build anchor mesh from creases: {e}")
             return {'CANCELLED'}
     
 
-    def _find_anchors(self,
-                    neighbours: np.ndarray,
-                    offsets: np.ndarray,
-                    degrees: np.ndarray,
-                    verts_xyz: np.ndarray,
-                    anchor_angle_threshold: float = 20.0,
-                    seg_len_min: float = 0.0) -> np.ndarray:
+    def _find_anchors(self, neighbours: np.ndarray, offsets: np.ndarray, degrees: np.ndarray, verts_xyz: np.ndarray, anchor_angle_threshold: float = 20.0, seg_len_min: float = 0.0):
         """
         Anchor if:
         * degree == 1  (endpoint), OR
         * degree >= 2 and there is NO pair of incident edges that is within `th`
-            degrees of 180° (i.e., no pair with dot <= -cos(th)).
+        degrees of 180° (i.e., no pair with dot <= -cos(th)).
+
+        Returns:
+            anchor_ids: np.ndarray of shape (V,)
+                -1 = not an anchor
+                n = anchor with n connected crease edges
+            deg_anchor_mask: list of np.ndarray[bool]
+                deg_anchor_mask[d] = boolean mask of anchors with degree d
         """
         V = int(degrees.shape[0])
         if verts_xyz.ndim == 1:
             verts_xyz = verts_xyz.reshape(-1, 3)
-        verts_xyz = np.asarray(verts_xyz, dtype=np.float32, order='C')
+        verts_xyz = np.asarray(verts_xyz, dtype=np.float32, order="C")
 
         th = float(anchor_angle_threshold)
-        # Within th degrees of 180 degrees cos threshold
         cos_threshold = -np.cos(np.deg2rad(th))
         eps = 1e-6
-
-        # Handle easy degree 1 case
-        deg1_anchor_mask = (degrees == 1).copy()
 
         # Build half-edges (v -> nbr), keep grouped by source
         degrees = offsets[1:] - offsets[:-1]
         src = np.repeat(np.arange(V, dtype=np.int32), degrees)
         if src.size == 0:
-            return deg1_anchor_mask
+            return np.full(V, -1, dtype=np.int8), []
 
         nbr = neighbours.astype(np.int32, copy=False)
         d = verts_xyz[nbr] - verts_xyz[src]
         seg_len = np.linalg.norm(d, axis=1)
         valid = seg_len > float(seg_len_min)
         if not np.any(valid):
-            return deg1_anchor_mask
+            return np.full(V, -1, dtype=np.int8), []
 
         src = src[valid]
         u = (d[valid] / seg_len[valid, None]).astype(np.float32, copy=False)
@@ -180,39 +202,43 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
         off[0] = 0
         np.cumsum(counts, out=off[1:])
 
+        # Initialize outputs
+        anchor_ids = np.full(V, -1, dtype=np.int8)
+        max_degree = counts.max() if counts.size else 0
+        deg_anchor_mask = np.zeros((max_degree, V), dtype=bool)
+
+        # Degree == 1 anchors (endpoints)
+        deg1_anchor_mask = (degrees == 1)
+        anchor_ids[deg1_anchor_mask] = 1
+        deg_anchor_mask[1, :] = deg1_anchor_mask
+
         # Process only verts that still have >=2 valid incident edges
         cand = np.flatnonzero((degrees >= 2) & (counts >= 2))
         if cand.size == 0:
-            return deg1_anchor_mask
+            return anchor_ids, deg_anchor_mask
 
-        # Degree == 2: one dot test per vertex
+        # Degree == 2 anchors
         cand2 = cand[counts[cand] == 2]
-        deg2_anchor_mask = np.zeros(V, dtype=np.bool_) 
         if cand2.size:
             s = off[cand2]
             dots2 = (u[s] * u[s + 1]).sum(axis=1)
-            # Anchor iff NOT straight-ish
-            deg2_anchor_mask[cand2] |= (dots2 > cos_threshold + eps)
+            mask2 = dots2 > cos_threshold + eps
+            anchor_ids[cand2[mask2]] = 2
+            deg_anchor_mask[2, cand2[mask2]] = True
 
-        # Degree >= 3: check the most opposite pair (min dot)
+        # Degree >= 3 anchors
         candk = cand[counts[cand] >= 3]
-        degk_anchor_mask = np.zeros(V, dtype=np.bool_)
         for v in candk:
             a, b = off[v], off[v + 1]
             U = u[a:b]
-            # Vectorised dot product of all neighbouring edge directions
             G = U @ U.T
-            # Check if largest dot product result is larger than threshold
             max_dot = G[~np.eye(G.shape[0], dtype=bool)].max()
             if max_dot > cos_threshold + eps:
-                degk_anchor_mask[v] = True
-
-        anchor_ids = np.full(V, -1, dtype=np.int8)
-        anchor_ids[deg1_anchor_mask] = 1
-        anchor_ids[deg2_anchor_mask] = 2
-        anchor_ids[degk_anchor_mask] = 3
-        
-        return anchor_ids
+                k = counts[v]
+                anchor_ids[v] = k
+                deg_anchor_mask[k, v] = True
+                
+        return anchor_ids, deg_anchor_mask
 
 
 
