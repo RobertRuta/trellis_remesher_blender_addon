@@ -115,34 +115,29 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             anchor_ids_attr.set_data(anchor_ids)
 
             # Now paint anchors
-            anchored_vert_mask = anchor_ids > -1
+            anchored_vert_mask = anchor_ids > 0
             corner_anchor_ids = get_corner_vals_from_vertex_vals(mesh, anchor_ids)
             anchor_color_attr = BlenderMeshAttribute(mesh_obj, attr_group="COLOR_ANCHOR")
 
             # Build a color map dynamically based on max degree
             max_degree = anchor_ids.max() if anchor_ids.size else -1
 
-            # Default: -1 and 0 → white
-            anchor_id_color_map = [(1, 1, 1, 1), (1, 1, 1, 1)]
-
+            # 0 → white
+            anchor_id_color_map = [(1, 1, 1, 1)]
+            
             # Degree 1 → red
             if max_degree >= 1:
                 anchor_id_color_map.append((1, 0, 0, 1))
-            # Degree 2 → green
-            if max_degree >= 2:
-                anchor_id_color_map.append((0, 1, 0, 1))
-            # Degree 3 → blue
+            # Degree 2, 3 → green
             if max_degree >= 3:
-                anchor_id_color_map.append((0, 0, 1, 1))
-            # Degree 4+ → assign distinct colors or cycle
-            for d in range(4, max_degree + 1):
-                # Example: cycle through HSV or just pick some distinct colors
-                anchor_id_color_map.append(((d % 2), (d % 3) / 2.0, (d % 4) / 3.0, 1))
+                anchor_id_color_map += [(0, 1, 0, 1)] * 2
+            # Degree 4+ → black
+            anchor_id_color_map += [(0, 0, 0, 1)] * (max_degree - 3)
 
             anchor_id_color_map = np.array(anchor_id_color_map, dtype=np.float32)
 
             # Map corner anchor IDs to colors
-            color_data = anchor_id_color_map[corner_anchor_ids + 1]
+            color_data = anchor_id_color_map[corner_anchor_ids]
 
             # Mask: only show non-white anchors
             color_mask = color_data.sum(axis=1) < 4
@@ -184,7 +179,7 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
         degrees = offsets[1:] - offsets[:-1]
         src = np.repeat(np.arange(V, dtype=np.int32), degrees)
         if src.size == 0:
-            return np.full(V, -1, dtype=np.int8), []
+            return np.zeros(V, dtype=np.int8), []
 
         nbr = neighbours.astype(np.int32, copy=False)
         d = verts_xyz[nbr] - verts_xyz[src]
@@ -203,9 +198,9 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
         np.cumsum(counts, out=off[1:])
 
         # Initialize outputs
-        anchor_ids = np.full(V, -1, dtype=np.int8)
+        anchor_ids = np.zeros(V, dtype=np.int8)
         max_degree = counts.max() if counts.size else 0
-        deg_anchor_mask = np.zeros((max_degree, V), dtype=bool)
+        deg_anchor_mask = np.zeros((max_degree+1, V), dtype=bool) # TODO: This should probably be converted to a dictionary
 
         # Degree == 1 anchors (endpoints)
         deg1_anchor_mask = (degrees == 1)
@@ -476,7 +471,12 @@ class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator)
             updated_crease_ids = e_crease_ids.copy()
             updated_crease_ids[new_creased_edge_ids] = 0 # TODO: Temporary. Will not work with more layers.
             crease_ids_attr.set_data(updated_crease_ids)
-
+            
+            try:
+                bpy.ops.auto_remesher.vp_crease_vis()
+            except Exception as e:
+                self.report({'WARNING'}, "Failed to visualise creases.")
+                
             return {"FINISHED"}
 
         except Exception as e:
@@ -519,7 +519,7 @@ class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator)
         
         # Initialise path
         path = [connected_crease_v_id, start_v_id]
-        
+        # TODO: Improve this.
         # Handle disconnected creases adjacent to endpoint anchor
         if nbr_crease_count > 1:
             disconnected_creased_v_ids = creased_v_ids[~connected_crease_mask]
