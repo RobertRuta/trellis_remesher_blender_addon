@@ -102,7 +102,7 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             # Find crease anchors from vertex adjacency structure
             anchor_ids = self._find_and_build_anchors(neighbours, offsets, degrees, verts_xyz, self.anchor_angle_threshold, 0)
             
-            anchor_ids, deg_anchor_mask = self._find_anchors(
+            anchor_ids, deg_anchor_mask = self._find_and_build_anchors(
                 neighbours,
                 offsets,
                 degrees,
