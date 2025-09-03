@@ -63,6 +63,7 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
 
     def execute(self, context):
         try:
+            rprops = p.get_rprops(context)
             mesh_obj = p.get_mesh(context)
             was_edit = mesh_obj.mode == "EDIT"
             if was_edit:
@@ -73,7 +74,8 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             # Crease attribute data gathering
             edge_crease_attr = BlenderMeshAttribute(mesh_obj, attr_group='CREASE_ID', create=False)
             edge_crease_ids = edge_crease_attr.get_data()
-            creased_edge_mask = edge_crease_ids == 0 # TODO: This is a temporary solution. Implement a CREASE_FINAL attr_group
+            # TODO: Introduce a toggle for accumulating lower layers
+            creased_edge_mask = (-1 < edge_crease_ids) & (edge_crease_ids <= rprops.crease_layers_index)
             
             # Mesh data gathering
             nE = len(mesh.edges)
@@ -90,8 +92,7 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             mesh.vertices.foreach_get('co', verts_xyz)
             
             creased_vert_pairs = edge_vert_ids[creased_edge_mask]
-            num_creased_edges = creased_vert_pairs.shape[0]
-            if num_creased_edges == 0:
+            if creased_vert_pairs.size == 0:
                 self.report({'WARNING'}, "No creased edges detected. Run crease detection first.")
                 return {'FINISHED'}
             
@@ -99,6 +100,8 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             neighbours, offsets, degrees = _build_vertex_neighbours(creased_vert_pairs, verts_xyz, nV)
             
             # Find crease anchors from vertex adjacency structure
+            anchor_ids = self._find_and_build_anchors(neighbours, offsets, degrees, verts_xyz, self.anchor_angle_threshold, 0)
+            
             anchor_ids, deg_anchor_mask = self._find_anchors(
                 neighbours,
                 offsets,
@@ -152,7 +155,13 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             return {'CANCELLED'}
     
 
-    def _find_anchors(self, neighbours: np.ndarray, offsets: np.ndarray, degrees: np.ndarray, verts_xyz: np.ndarray, anchor_angle_threshold: float = 20.0, seg_len_min: float = 0.0):
+    def _find_and_build_anchors(self,
+                    neighbours: np.ndarray,
+                    offsets: np.ndarray,
+                    degrees: np.ndarray,
+                    verts_xyz: np.ndarray,
+                    anchor_angle_threshold: float = 20.0,
+                    seg_len_min: float = 0.0) -> np.ndarray:
         """
         Anchor if:
         * degree == 1  (endpoint), OR
@@ -244,6 +253,7 @@ class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
     
     def execute(self, context):
         try:
+            rprops = p.get_rprops(context)
             mesh_obj = p.get_mesh(context)
             was_edit = mesh_obj.mode == "EDIT"
             if was_edit:
@@ -254,7 +264,7 @@ class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
             # Get anchor data
             anchor_attr = BlenderMeshAttribute(mesh_obj, attr_group="ANCHOR_ID")
             vert_anchor_ids = anchor_attr.get_data().astype(np.int32)
-            anchored_vert_mask = vert_anchor_ids > -1
+            anchored_vert_mask = vert_anchor_ids > 0
             
             if not np.any(anchored_vert_mask):
                 self.report({'WARNING'}, "No anchors found. Build anchors first.")
@@ -263,7 +273,7 @@ class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
             # Get creased edge data
             edge_crease_attr = BlenderMeshAttribute(mesh_obj, attr_group='CREASE_ID', create=False)
             edge_crease_ids = edge_crease_attr.get_data()
-            creased_edge_mask = edge_crease_ids == 0  # TODO: This is a temporary solution
+            creased_edge_mask = edge_crease_ids == rprops.crease_layers_index
             
             # Mesh data gathering
             nE = len(mesh.edges)
@@ -424,29 +434,33 @@ class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator)
 
     def execute(self, context):
         try:
+            rprops = p.get_rprops(context)
             mesh_obj = p.get_mesh(context)
             mesh = mesh_obj.data
             crease_ids_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID")
             e_crease_ids = crease_ids_attr.get_data()
-            creased_e_ids = np.nonzero(e_crease_ids > -1)
+            # TODO: Introduce a toggle that decides whether to accummulate lower layers
+            creased_edge_mask = (-1 < e_crease_ids) & (e_crease_ids <= rprops.crease_layers_index)
+            creased_e_ids = np.flatnonzero(creased_edge_mask)
 
             e_v_pair_ids = np.empty(len(mesh.edges) * 2, dtype=np.int32)
             mesh.edges.foreach_get("vertices", e_v_pair_ids)
             e_v_pair_ids = e_v_pair_ids.reshape(-1, 2)
-            e_creased_v_pair_ids = e_v_pair_ids[creased_e_ids]
+            creased_v_pair_ids = e_v_pair_ids[creased_e_ids]
             
             v_pair_edge_map = {frozenset(pair): e_id for e_id, pair in enumerate(e_v_pair_ids)}
-            creased_v_pair_edge_map = {frozenset(pair): e_id for e_id, pair in enumerate(e_creased_v_pair_ids)}
+            creased_v_pair_edge_map = {frozenset(pair): edge_id for pair, edge_id in zip(creased_v_pair_ids, creased_e_ids)}
+            creased_v_pair_crease_id_map = {frozenset(pair): e_crease_ids[edge_id] for pair, edge_id in zip(creased_v_pair_ids, creased_e_ids)}
 
             num_verts = len(mesh.vertices)
             vert_crease_ids = np.full(num_verts, -1, dtype=np.int32)
 
             # Repeat crease_ids for both vertices of each edge
-            edge_creases_repeated = np.repeat(e_crease_ids, 2)
-            all_verts = e_v_pair_ids.ravel()
+            edge_creases_repeated = np.repeat(e_crease_ids[creased_e_ids], 2)
+            all_verts = e_v_pair_ids[creased_e_ids].ravel()
 
-            # Take max crease ID per vertex
-            np.maximum.at(vert_crease_ids, all_verts, edge_creases_repeated)            
+            # Set crease ID for vertices connected to selected crease layer
+            vert_crease_ids[all_verts] = edge_creases_repeated         
 
             verts_xyz = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
             mesh.vertices.foreach_get("co", verts_xyz)
@@ -460,7 +474,7 @@ class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator)
 
             neighbours, offsets, degrees = _build_vertex_neighbours(e_v_pair_ids, verts_xyz, len(mesh.vertices))
 
-            paths = [self._trace_to_crease(v_id, vert_crease_ids, creased_v_pair_edge_map, neighbours, offsets, degrees, verts_xyz) for v_id in endpoint_anchor_ids]
+            paths = [self._trace_to_crease(v_id, vert_crease_ids, creased_v_pair_crease_id_map, neighbours, offsets, degrees, verts_xyz, rprops.crease_layers_index) for v_id in endpoint_anchor_ids]
             
             new_creased_edge_ids, new_anchored_vert_ids = self._parse_paths_into_attribute_data(paths, v_pair_edge_map)
             
@@ -469,7 +483,7 @@ class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator)
             anchor_ids_attr.set_data(updated_anchor_ids)
             
             updated_crease_ids = e_crease_ids.copy()
-            updated_crease_ids[new_creased_edge_ids] = 0 # TODO: Temporary. Will not work with more layers.
+            updated_crease_ids[new_creased_edge_ids] = rprops.crease_layers_index
             crease_ids_attr.set_data(updated_crease_ids)
             
             try:
@@ -484,7 +498,7 @@ class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator)
             return {"CANCELLED"}
     
         
-    def _trace_to_crease(self, start_v_id, vert_crease_ids, creased_v_pair_edge_map, neighbours, offsets, degrees, verts_xyz,):
+    def _trace_to_crease(self, start_v_id, vert_crease_ids, creased_v_pair_crease_id_map, neighbours, offsets, degrees, verts_xyz, crease_id):
         """
         Trace from an endpoint anchor vertex along the edge most aligned with
         the creased edge until a crease is hit.
@@ -496,14 +510,15 @@ class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator)
         start_nbrs = _get_neighbours(start_v_id, neighbours, offsets)
         
         # Mask: which neighbours are creased
-        creased_nbr_mask = vert_crease_ids[start_nbrs] > -1
+        creased_nbr_mask = (vert_crease_ids[start_nbrs] <= crease_id) & (vert_crease_ids[start_nbrs] >= 0)
         nbr_crease_count = np.count_nonzero(creased_nbr_mask)
         if nbr_crease_count == 0:
             raise RuntimeError(f"{nbr_crease_count} creased vertices found. Endpoint anchors must have exactly 1 connected creased edge.")
         
         creased_v_ids = np.asarray(start_nbrs[creased_nbr_mask], dtype=np.int32)
         connected_crease_candidates = [frozenset([start_v_id, creased_v_id]) for creased_v_id in creased_v_ids]
-        connected_crease_mask = np.asarray([True if creased_v_pair_edge_map.get(v_pair) is not None else False for v_pair in connected_crease_candidates], dtype=bool)
+        connected_crease_mask = np.asarray([True if creased_v_pair_crease_id_map.get(v_pair) == crease_id else False for v_pair in connected_crease_candidates], dtype=bool)
+
         connected_crease_idx = np.nonzero(connected_crease_mask)[0]
         
         # Verify there is only one connected crease edge
