@@ -131,9 +131,12 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
             # Degree 1 → red
             if max_degree >= 1:
                 anchor_id_color_map.append((1, 0, 0, 1))
-            # Degree 2, 3 → green
+            # Degree 2 → organe
+            if max_degree >= 2:
+                anchor_id_color_map += [(1, 0.5, 0, 1)]
+            # Degree 3 → green
             if max_degree >= 3:
-                anchor_id_color_map += [(0, 1, 0, 1)] * 2
+                anchor_id_color_map += [(0, 1, 0, 1)]
             # Degree 4+ → black
             anchor_id_color_map += [(0, 0, 0, 1)] * (max_degree - 3)
 
