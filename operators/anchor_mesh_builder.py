@@ -276,7 +276,7 @@ class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
             # Get creased edge data
             edge_crease_attr = BlenderMeshAttribute(mesh_obj, attr_group='CREASE_ID', create=False)
             edge_crease_ids = edge_crease_attr.get_data()
-            creased_edge_mask = edge_crease_ids == rprops.crease_layers_index
+            creased_edge_mask = (edge_crease_ids > -1) & (edge_crease_ids <= rprops.crease_layers_index)
             
             # Mesh data gathering
             nE = len(mesh.edges)
