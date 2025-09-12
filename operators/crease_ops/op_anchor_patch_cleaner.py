@@ -1,8 +1,8 @@
 import bpy
 import bmesh
 import numpy as np
-from ..utils import props_accessor as p
-from ..utils.bl_mesh_attribute import BlenderMeshAttribute
+from ...utils import props_accessor as p
+from ...utils.bl_mesh_attribute import BlenderMeshAttribute
 
 
 

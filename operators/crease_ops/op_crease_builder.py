@@ -6,9 +6,9 @@ import numpy as np
 
 from trellis_remesher_blender_addon.utils.bl_attributes_manager import get_manager
 
-from ..utils.bl_mesh_attribute import BlenderMeshAttribute
-from ..utils import props_accessor as p
-from ..utils import mesh_attr_utils as attr_utils
+from ...utils.bl_mesh_attribute import BlenderMeshAttribute
+from ...utils import props_accessor as p
+from ...utils import mesh_attr_utils as attr_utils
 
 
 class SKETCH_REMESHER_OT_Detect_Creases(bpy.types.Operator):

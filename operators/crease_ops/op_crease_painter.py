@@ -1,6 +1,6 @@
 import bpy
 
-from ..utils import props_accessor as p
+from ...utils import props_accessor as p
 
 
 class SKETCH_REMESHER_OT_Init_Crease_Painter(bpy.types.Operator):

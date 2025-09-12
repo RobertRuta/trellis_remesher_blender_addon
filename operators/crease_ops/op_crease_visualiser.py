@@ -2,8 +2,8 @@ import bpy
 import numpy as np
 
 from trellis_remesher_blender_addon.utils.bl_attributes_manager import get_manager
-from ..utils import mesh_attr_utils as attr_util, props_accessor as p
-from ..utils.bl_mesh_attribute import BlenderMeshAttribute
+from ...utils import mesh_attr_utils as attr_util, props_accessor as p
+from ...utils.bl_mesh_attribute import BlenderMeshAttribute
 
 
 

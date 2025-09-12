@@ -2,8 +2,8 @@ from mathutils import kdtree as _kdtree
 import numpy as np
 import bpy
 
-from ..utils import props_accessor as p
-from ..utils.bl_mesh_attribute import BlenderMeshAttribute
+from ...utils import props_accessor as p
+from ...utils.bl_mesh_attribute import BlenderMeshAttribute
 
 
 class SKETCH_REMESHER_OT_Merge_Neighbour_Parallel_Creases(bpy.types.Operator):

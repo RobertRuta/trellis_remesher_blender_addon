@@ -6,9 +6,9 @@ and build a mesh of anchors represented as an adjacency list.
 import bpy
 import numpy as np
 
-from ..utils.bl_mesh_attribute import BlenderMeshAttribute
-from ..utils import props_accessor as p
-from ..utils.mesh_attr_utils import get_corner_vals_from_vertex_vals
+from ...utils.bl_mesh_attribute import BlenderMeshAttribute
+from ...utils import props_accessor as p
+from ...utils.mesh_attr_utils import get_corner_vals_from_vertex_vals
 from trellis_remesher_blender_addon.utils.bl_attributes_manager import get_manager
 
 
