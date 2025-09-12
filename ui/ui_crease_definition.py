@@ -150,12 +150,12 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
                 row.operator("sketch_remesher.clear_anchors", text="Clear", icon='X')
 
             # Auto-clear section
-            autoclear = edit_box.box()
-            autoclear.label(text="Auto Cleanup", icon='BRUSH_DATA')
-            r = autoclear.row(align=True)
-            r.operator("sketch_remesher.project_creased_from_anchor_endpoints", text="Project", icon='TRACKING_FORWARDS')
-            r.operator("sketch_remesher.clean_checkered_patches", text="Checkered", icon='MOD_SIMPLIFY')
-            r.operator("sketch_remesher.clean_striped_patches", text="Striped", icon='MOD_SKIN')
+            auto_clean = edit_box.box()
+            auto_clean.label(text="Auto Cleanup", icon='BRUSH_DATA')
+            auto_clean_col = auto_clean.column()
+            auto_clean_col.operator("sketch_remesher.project_creased_from_anchor_endpoints", text="Project", icon='TRACKING_FORWARDS')
+            auto_clean_col.operator("sketch_remesher.clean_checkered_patches", text="Checkered", icon='MOD_SIMPLIFY')
+            auto_clean_col.operator("sketch_remesher.clean_striped_patches", text="Striped", icon='MOD_SKIN')
 
             # Painter init button
             paint_row = edit_box.row(align=True)
