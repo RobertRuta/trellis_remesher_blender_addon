@@ -19,27 +19,28 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
 
         ######################## Creasing Box ########################
         
-        crease_definiton_box = layout.box()
-        crease_title_row = crease_definiton_box.row()
-        crease_title_row.alignment = 'CENTER'
-        crease_title_row.label(text="Creasing", icon='MOD_BEVEL')
+        # crease_definiton_box = layout.box()
+        # crease_title_row = crease_definiton_box.row()
+        # crease_title_row.alignment = 'CENTER'
+        # crease_title_row.label(text="Creasing", icon='MOD_BEVEL')
+        crease_definition_box = layout
         
-        crease_definiton_box.separator()
+        crease_definition_box.separator()
         
         ############ Auto Crease Detection Box ############
-        self.draw_auto_crease(rprops, thresholds, crease_count, crease_definiton_box)
+        self.draw_crease_thresholds(rprops, thresholds, crease_count, crease_definition_box)
         
-        crease_definiton_box.separator()
+        crease_definition_box.separator()
         
         ############ Crease Visualisation Box ############
-        self.draw_crease_painter(rprops, thresholds, crease_count, crease_definiton_box)
+        self.draw_crease_editor(rprops, thresholds, crease_count, crease_definition_box)
     
 
-    def draw_auto_crease(self, rprops, thresholds, crease_count, crease_definiton_box):
+    def draw_crease_thresholds(self, rprops, thresholds, crease_count, crease_definiton_box):
         auto_detect_section = crease_definiton_box.box()
         auto_detect_title_row = auto_detect_section.row()
         auto_detect_title_row.alignment = 'CENTER'
-        auto_detect_title_row.label(text="Auto Crease Detection", icon='PRESET')
+        auto_detect_title_row.label(text="Crease Thresholds", icon='PRESET')
         
         if not rprops.mesh or getattr(rprops.mesh, "type", None) != 'MESH':
             auto_detect_section.label(text="No mesh loaded yet.", icon='INFO')
@@ -55,8 +56,7 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
         center_label(info, f"Crease Layers: {len(thresholds)}")
 
         settings_section = auto_detect_section.box()
-        settings_section.label(text="Settings", icon="SETTINGS")
-        settings_section.prop(rprops, "mark_boundary_as_crease")
+        settings_section.label(text="Thresholds", icon="SETTINGS")
         
         ###### Single / Multi-Threshold Selector ######
         layers_col = settings_section.column(align=True)
@@ -77,12 +77,14 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
             gen_row.operator("sketch_remesher.generate_finer_detail", text="Show Finer Detail", icon='DECORATE_OVERRIDE')
         ### Multi-Thresholds Config ###
         else:
-            layers_col.label(text="Thresholds:")
+            # layers_col.label(text="Thresholds:")
             list_row = layers_col.row()
             list_row.template_list("SKETCH_REMESHER_UL_thresholds", "", rprops, "multi_thresholds", rprops, "thresholds_index", rows=3)
             list_ops = list_row.column(align=True)
             list_ops.operator("sketch_remesher.threshold_add", icon='ADD', text="")
             list_ops.operator("sketch_remesher.threshold_remove", icon='REMOVE', text="")
+        
+        settings_section.prop(rprops, "mark_boundary_as_crease")
 
         ### Run / Clear Crease Detction Buttons ###
         run_detect_box = auto_detect_section.box()
@@ -94,11 +96,11 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
             run_auto_detect_row.operator("sketch_remesher.clear_creases", text="Clear", icon='X')
             
             
-    def draw_crease_painter(self, rprops, thresholds, crease_count, ui_parent):
+    def draw_crease_editor(self, rprops, thresholds, crease_count, ui_parent):
         ###### Vertex Paint Visualisation Box ######
         crease_vis_section = ui_parent.box()
-        center_label(crease_vis_section, text="Crease Visualiser", icon="VPAINT_HLT")
-        
+        center_label(crease_vis_section, text="Crease Editor", icon="VPAINT_HLT")
+
         ### Crease Visualisation Info Box ###
         info_vis_box = crease_vis_section.box()
         info_vis_box.label(text="Info", icon="INFO_LARGE")
@@ -115,17 +117,51 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
             drawn_layer_count = 1
         center_label(info_vis_box, f"Layers drawn: {drawn_layer_count}")
         
-        ### Layer Switcher ###
+        ### Crease Layers ###
         layer_selector_box = crease_vis_section.box()
-        layer_selector_box.label(text="Display Layer", icon="SEQ_STRIP_DUPLICATE")
-        layer_selector_box.prop(rprops, "accumulate_lower_layers")
+        layer_selector_box.label(text="Crease Layers", icon="SEQ_STRIP_DUPLICATE")
         
         # Layers arranged in a column
         layers_col = layer_selector_box.column(align=True)
-        layers_col.label(text="Layers:")
+        # layers_col.label(text="Layers:")
         list_row = layers_col.row()
-        list_row.template_list("SKETCH_REMESHER_UL_layers", "", rprops, "crease_layers", rprops, "crease_layers_index", rows=4)
-        list_ops = list_row.column(align=True)
+        
+        draw_layer_rows(layers_col, rprops.crease_layers, rprops.is_edit_mode)
+        layer_selector_box.prop(rprops, "accumulate_lower_layers")
+        
+        # Alternate editor when in edit mode
+        if rprops.is_edit_mode:            
+            edit_box = crease_vis_section.box()
+            edit_box.label(text="Edit Mode", icon='GREASEPENCIL')
+
+            # Build/Clear anchors row
+            row = edit_box.row(align=True)
+            row.operator("sketch_remesher.build_anchor_network", text="Build Anchors", icon='MOD_BUILD')
+            # Show clear if anchors already exist (best-effort detection via attribute presence)
+            show_clear = False
+            try:
+                mesh_obj = rprops.mesh
+                if mesh_obj and mesh_obj.type == 'MESH':
+                    if mesh_obj.data.attributes.get("ar_anchor_id") is not None:
+                        show_clear = True
+            except Exception:
+                show_clear = False
+            if show_clear:
+                row.operator("sketch_remesher.clear_anchors", text="Clear", icon='X')
+
+            # Auto-clear section
+            autoclear = edit_box.box()
+            autoclear.label(text="Auto Cleanup", icon='BRUSH_DATA')
+            r = autoclear.row(align=True)
+            r.operator("sketch_remesher.project_creased_from_anchor_endpoints", text="Project", icon='TRACKING_FORWARDS')
+            r.operator("sketch_remesher.clean_checkered_patches", text="Checkered", icon='MOD_SIMPLIFY')
+            r.operator("sketch_remesher.clean_striped_patches", text="Striped", icon='MOD_SKIN')
+
+            # Painter init button
+            paint_row = edit_box.row(align=True)
+            paint_row.operator("sketch_remesher.init_painter_selection", text="Painter", icon='BRUSH_DATA')
+            
+            edit_box.operator("sketch_remesher.exit_edit_mode", text="Exit", icon='CANCEL')
         
         ### Crease Visualisation Run Box ###
         run_vis_box = crease_vis_section.box()
@@ -133,3 +169,39 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
         run_visualisation_row = run_vis_box.row()
         run_visualisation_row.operator("sketch_remesher.visualise_creases", text="Visualise", icon='PLAY')
         run_visualisation_row.operator("sketch_remesher.clear_vp_vis", text="Clear", icon='X')
+        
+
+
+def draw_layer_rows(layout, layers, is_edit_mode):
+    for i, layer in enumerate(layers):
+        is_being_edited = getattr(layer, "is_being_edited", False)
+        row = layout.row(align=True)
+        # reproduce your UIList draw_item here
+        layer_id = row.row(align=True)
+        layer_id.ui_units_x = 0.15
+        layer_id.label(text=f"L{layer.layer_id}")
+
+        row.prop(layer, "is_visible", text="", emboss=True,
+                 icon=('HIDE_OFF' if layer.is_visible else 'HIDE_ON'))
+
+        color_box = row.row(align=False)
+        color_box.ui_units_x = 0.85
+        color_type = "edit_color" if is_edit_mode else "color"
+        color_box.prop(layer, color_type, text="")
+        
+        edit_button = row.row()
+        edit_button.enabled = (is_being_edited and is_edit_mode) or not is_edit_mode
+        
+        if is_being_edited:
+            edit_icon = 'CHECKBOX_HLT'
+            operator_id = "sketch_remesher.apply_layer_edits"
+            edit_button.operator(operator_id, text="", icon=edit_icon)
+            continue
+        
+        edit_icon = 'GREASEPENCIL'
+        operator_id = "sketch_remesher.edit_layer"
+        op = edit_button.operator(operator_id, text="", icon=edit_icon)
+        op.layer_id = i
+        
+        
+        

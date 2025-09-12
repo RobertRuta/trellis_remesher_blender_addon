@@ -27,7 +27,10 @@ class VIEW3D_PT_Teting_Panel(bpy.types.Panel):
     def draw_paint_tools(self, rprops, ui_parent):
         paint_box = ui_parent.box()
         paint_box.operator_context = 'INVOKE_DEFAULT'
-        paint_box.operator("sketch_remesher.temp_paint_select", text="Paint")
+        # paint_box.operator("sketch_remesher.temp_paint_select", text="Paint")
+        # paint_box.operator("paint.vertex_monitor", text="Paint 2")
+        paint_box.operator("sketch_remesher.init_painter_selection", text="Paint")
+        
         
         
     def draw_utils(self, rprops, ui_parent):
