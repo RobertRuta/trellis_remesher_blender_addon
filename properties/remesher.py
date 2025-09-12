@@ -168,3 +168,7 @@ class AutoRemesherRemesherProperties(bpy.types.PropertyGroup):
         # Update layer id
         for new_layer, t in enumerate(sorted_items):
             t.layer_id = new_layer
+            
+    
+    is_edit_mode: bpy.props.BoolProperty(name="Edit Mode Enabled", default=False)
+    edit_layer_id: bpy.props.IntProperty(name="Edit Layer Id", default=-1)

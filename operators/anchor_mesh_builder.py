@@ -9,6 +9,7 @@ import numpy as np
 from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 from ..utils import props_accessor as p
 from ..utils.mesh_attr_utils import get_corner_vals_from_vertex_vals
+from trellis_remesher_blender_addon.utils.bl_attributes_manager import get_manager
 
 
 
@@ -608,3 +609,24 @@ class SKETCH_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operato
                 new_creased_edge_ids.append(edge_id)
 
         return np.array(new_creased_edge_ids, dtype=np.int32), np.array(new_anchor_ids, dtype=np.int32)
+
+
+
+class SKETCH_REMESHER_OT_Clear_Anchors(bpy.types.Operator):
+    bl_idname = "sketch_remesher.clear_anchors"
+    bl_label = "Clear Anchors"
+    bl_description = "Remove anchor attributes and colors from the mesh"
+
+    def execute(self, context):
+        try:
+            mesh_obj = p.get_mesh(context)
+            manager = get_manager(mesh_obj)
+            removed = manager.delete_custom_attributes(["ANCHOR_ID", "COLOR_ANCHOR"])
+            if removed == 0:
+                self.report({'INFO'}, "No anchor attributes to clear.")
+            else:
+                self.report({'INFO'}, f"Cleared {removed} anchor-related attributes.")
+            return {'FINISHED'}
+        except Exception as e:
+            self.report({'ERROR'}, f"Failed to clear anchors: {e}")
+            return {'CANCELLED'}

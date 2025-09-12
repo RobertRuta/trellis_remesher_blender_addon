@@ -14,8 +14,9 @@ class SKETCH_REMESHER_OT_Visualise_Creases(bpy.types.Operator):
 
     def execute(self, context):
         try:
+            rprops = p.get_rprops(context)
             mesh_obj = p.get_mesh(context)
-            mesh = mesh_obj.data       
+            mesh = mesh_obj.data  
             
             crease_layers = p.get_crease_layers(context)
             
@@ -42,10 +43,11 @@ class SKETCH_REMESHER_OT_Visualise_Creases(bpy.types.Operator):
                 if layer.is_visible:
                     layer_attr = BlenderMeshAttribute(mesh_obj, attr_group="COLOR_LAYER", layer_index=int(layer.layer_id), create=True)
                     layer_colors = np.ones((len(face_corner_layers), 4), dtype=np.float32)
-                    if np.isscalar(layer.color) or (hasattr(layer.color, "__len__") and len(layer.color) == 4):
-                        layer_colors[current_layer_mask] = layer.color
+                    color = layer.edit_color if rprops.is_edit_mode else layer.color
+                    if np.isscalar(color) or (hasattr(color, "__len__") and len(color) == 4):
+                        layer_colors[current_layer_mask] = color
                     layer_attr.set_data(layer_colors)
-                    combined_layer_colors[current_layer_mask] = layer.color
+                    combined_layer_colors[current_layer_mask] = color
             
             # Set face corner color data for combined color layer
             final_color_attr = BlenderMeshAttribute(mesh_obj, attr_group='COLOR_FINAL')

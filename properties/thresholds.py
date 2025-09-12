@@ -35,20 +35,19 @@ class AutoRemesherLayerItem(bpy.types.PropertyGroup):
         size=4,
         min=0.0,
         max=1.0,
-        default=(1.0, 0.0, 0.0, 1.0)
+        default=(1.0, 1.0, 1.0, 1.0)
+    )
+    edit_color: bpy.props.FloatVectorProperty(
+        name="edit_color",
+        subtype='COLOR',
+        size=4,
+        min=0.0,
+        max=1.0,
+        default=(0.5, 0.5, 0.5, 1.0)
     )
     is_visible: bpy.props.BoolProperty(name="Is Visible", default=True, 
                                        description="Whether this layer is currently visible in the visualiser or not", 
                                        update=_on_toggle_visibility)
-    
-    def get_buffer(self, context):
-        attr_name = self.color_attr_name
-        mesh = context.scene.sketch_remesher.remesher.mesh.data
-        
-        color_attrs = getattr(mesh, "color_attributes", None)
-        color_attr = color_attrs.get(attr_name)
-        num_face_corners = len(color_attr.data)
-        buf = np.zeros(num_face_corners * 4, dtype=np.float16)
-        
-        color_attr.data.foreach_get('color', buf)
-        return buf
+    is_being_edited: bpy.props.BoolProperty(name="Being Edited", 
+                                            default=False,
+                                            description="Whether this crease layer is being edited or not.")

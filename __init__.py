@@ -2,8 +2,9 @@ import bpy
 import inspect
 
 from .utils.bl_attributes_manager import get_manager, _MANAGER_MESH_CACHE
-
 from . import operators, ui, properties
+
+
 
 # ---------------- Helpers -----------------
 def _get_classes_from_module_ordered(module):
