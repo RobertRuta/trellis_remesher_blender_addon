@@ -189,6 +189,12 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
                 for brush_name, icon in brushes:
                     op = grid.operator("sketch_remesher.painter_brush", text=brush_name.title(), icon=icon)
                     op.brush = brush_name
+
+                # Centered Apply button under grid
+                painter_box.separator()
+                apply_row = painter_box.row()
+                apply_row.alignment = 'CENTER'
+                apply_row.operator("sketch_remesher.painter_apply", text="Apply", icon='CHECKMARK')
             
             edit_box.operator("sketch_remesher.exit_edit_mode", text="Exit", icon='CANCEL')
         
