@@ -29,7 +29,7 @@ class VIEW3D_PT_Teting_Panel(bpy.types.Panel):
         paint_box.operator_context = 'INVOKE_DEFAULT'
         # paint_box.operator("sketch_remesher.temp_paint_select", text="Paint")
         # paint_box.operator("paint.vertex_monitor", text="Paint 2")
-        paint_box.operator("sketch_remesher.init_painter_selection", text="Paint")
+        paint_box.operator("sketch_remesher.init_crease_painter", text="Paint")
         
         
         

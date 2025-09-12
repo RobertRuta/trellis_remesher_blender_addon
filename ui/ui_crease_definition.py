@@ -159,7 +159,36 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
 
             # Painter init button
             paint_row = edit_box.row(align=True)
-            paint_row.operator("sketch_remesher.init_painter_selection", text="Painter", icon='BRUSH_DATA')
+            _painter_on = getattr(rprops, "is_painter_mode", False)
+            _painter_text = "Exit Painter" if _painter_on else "Painter"
+            _painter_icon = 'CANCEL' if _painter_on else 'BRUSH_DATA'
+            paint_row.operator("sketch_remesher.init_crease_painter", text=_painter_text, icon=_painter_icon)
+            
+            # Painter UI
+            if getattr(rprops, "is_painter_mode", False):
+                painter_box = edit_box.box()
+                painter_box.label(text="Painter", icon='BRUSH_DATA')
+
+                # Top toggles: Creases / Anchors (both independent)
+                toggles_row = painter_box.row(align=True)
+                toggles_row.alignment = 'EXPAND'
+                # Creases toggle
+                op_creases = toggles_row.operator("wm.context_toggle", text="Creases", depress=getattr(rprops, "painter_show_creases", True))
+                op_creases.data_path = "scene.sketch_remesher.remesher.painter_show_creases"
+                # Anchors toggle
+                op_anchors = toggles_row.operator("wm.context_toggle", text="Anchors", depress=getattr(rprops, "painter_show_anchors", True))
+                op_anchors.data_path = "scene.sketch_remesher.remesher.painter_show_anchors"
+
+                # Brush grid (3 columns, variable rows)
+                brushes = [
+                    ("delete", 'MESH_CIRCLE'),
+                    ("connect", 'DRIVER_DISTANCE'),
+                    ("merge", 'META_DATA'),
+                ]
+                grid = painter_box.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True, align=True)
+                for brush_name, icon in brushes:
+                    op = grid.operator("sketch_remesher.painter_brush", text=brush_name.title(), icon=icon)
+                    op.brush = brush_name
             
             edit_box.operator("sketch_remesher.exit_edit_mode", text="Exit", icon='CANCEL')
         

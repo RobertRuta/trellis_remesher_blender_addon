@@ -102,6 +102,45 @@ class AutoRemesherRemesherProperties(bpy.types.PropertyGroup):
         default=0.02, min=0.0,
     )
 
+    # Painter mode toggle
+    def _update_painter_mode(self, context):
+        try:
+            mesh_obj = self.mesh
+        except Exception:
+            return
+        if mesh_obj is None:
+            return
+        if self.is_painter_mode:
+            try:
+                bpy.ops.object.mode_set(mode='VERTEX_PAINT')
+            except Exception:
+                pass
+        else:
+            try:
+                bpy.ops.object.mode_set(mode='OBJECT')
+            except Exception:
+                pass
+
+    is_painter_mode: bpy.props.BoolProperty(
+        name="Painter Mode",
+        description="Enable painter mode (vertex paint) for crease/anchor brushes",
+        default=False,
+        update=_update_painter_mode,
+    )
+
+    # Painter visibility toggles
+    painter_show_creases: bpy.props.BoolProperty(
+        name="Show Creases",
+        description="Enable painting/visual tools for creases",
+        default=True,
+    )
+
+    painter_show_anchors: bpy.props.BoolProperty(
+        name="Show Anchors",
+        description="Enable painting/visual tools for anchors",
+        default=True,
+    )
+
     def _toggle_painter(self, context):
         try:
             mesh_obj = self.mesh
