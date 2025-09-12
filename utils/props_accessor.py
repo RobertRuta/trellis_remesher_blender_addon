@@ -1,10 +1,10 @@
 from ..properties.thresholds import AutoRemesherLayerItem
 
 def get_props(context):
-    return context.scene.auto_remesher
+    return context.scene.sketch_remesher
 
 def get_rprops(context):
-    return context.scene.auto_remesher.remesher
+    return context.scene.sketch_remesher.remesher
 
 def get_mesh(context):
     rprops = get_rprops(context)

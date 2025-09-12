@@ -6,9 +6,9 @@ from ..utils import props_accessor as p
 from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 
 
-class AUTO_REMESHER_OT_merge_neighbour_parallel_creases(bpy.types.Operator):
+class SKETCH_REMESHER_OT_Merge_Neighbour_Parallel_Creases(bpy.types.Operator):
     """ (Assumes relatively uniform edge lengths on mesh.) """
-    bl_idname = "auto_remesher.merge_neighbour_parallel_creases"
+    bl_idname = "sketch_remesher.merge_neighbour_parallel_creases"
     bl_label = "Merge Creases"
     
     merge_distance: bpy.props.FloatProperty(

@@ -1,7 +1,7 @@
 import bpy
 
 
-class VIEW3D_PT_autoremesher_generator(bpy.types.Panel):
+class VIEW3D_PT_Sketch_Remesher_Generator(bpy.types.Panel):
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "Auto Remesher"
@@ -9,7 +9,7 @@ class VIEW3D_PT_autoremesher_generator(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        props = context.scene.auto_remesher
+        props = context.scene.sketch_remesher
         gprops = props.generator
 
         box = layout.box()
@@ -59,7 +59,7 @@ class VIEW3D_PT_autormesher_api_settings(bpy.types.Panel):
     bl_label = "Trellis Connection"
 
     def draw(self, context):
-        props = context.scene.auto_remesher
+        props = context.scene.sketch_remesher
         sprops = props.server
         layout = self.layout
         

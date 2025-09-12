@@ -40,7 +40,7 @@ class AutoRemesherRemesherProperties(bpy.types.PropertyGroup):
     def _update_vis(self, context):
         try:
             # Rebuild per-layer attributes according to the new mode
-            bpy.ops.auto_remesher.vp_crease_vis()
+            bpy.ops.sketch_remesher.visualise_creases()
         except Exception as e:
             print(f"Error updating visualisation: {e}")
             pass

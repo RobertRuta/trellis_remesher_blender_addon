@@ -8,8 +8,8 @@ from ..utils.bl_attributes_manager import get_manager
 from ..utils import mesh_attr_utils as attr_utils, props_accessor as p
 
 
-class AUTO_REMESHER_OT_paint_selected_vertices_red(bpy.types.Operator):
-    bl_idname = "auto_remesher.paint_selected_vertices_red"
+class SKETCH_REMESHER_OT_paint_selected_vertices_red(bpy.types.Operator):
+    bl_idname = "sketch_remesher.paint_selected_vertices_red"
     bl_label = "Paint Selected Verts Red (Corner Color)"
     bl_description = (
         "Creates/updates a CORNER domain color attribute and paints red on all face corners "
@@ -61,8 +61,8 @@ import numpy as np
 import math
 from mathutils import Vector
 
-class AUTO_REMESHER_OT_build_crease_anchors_from_color(bpy.types.Operator):
-    bl_idname = "auto_remesher.build_crease_anchors_from_color"
+class SKETCH_REMESHER_OT_build_crease_anchors_from_color(bpy.types.Operator):
+    bl_idname = "sketch_remesher.build_crease_anchors_from_color"
     bl_label  = "Build Crease Anchors (Duplicate & Paint Green)"
     bl_options = {'REGISTER','UNDO'}
 
@@ -157,8 +157,8 @@ import bpy
 import numpy as np
 from mathutils import kdtree
 
-class AUTO_REMESHER_OT_generate_topology_from_attribute_anchored(bpy.types.Operator):
-    bl_idname = "auto_remesher.generate_topology_from_attribute_anchored"
+class SKETCH_REMESHER_OT_generate_topology_from_attribute_anchored(bpy.types.Operator):
+    bl_idname = "sketch_remesher.generate_topology_from_attribute_anchored"
     bl_label = "Generate Topology From VC Attribute (Anchored)"
     bl_description = "Build a thin edge graph from a face-corner color attribute, forcing verts at anchors and tracing creases"
     bl_options = {'REGISTER', 'UNDO'}
@@ -681,9 +681,9 @@ def _color_to_mask(flat_colors, test_mode, threshold):
         return c.sum(axis=1) < threshold * 4
 
 
-class AUTO_REMESHER_OT_select_verts_from_color(bpy.types.Operator):
+class SKETCH_REMESHER_OT_select_verts_from_color(bpy.types.Operator):
     """Select vertices influenced by a color attribute (POINT or CORNER)."""
-    bl_idname = "auto_remesher.select_verts_from_color_attr"
+    bl_idname = "sketch_remesher.select_verts_from_color_attr"
     bl_label = "Select Verts from Color Attribute"
     bl_options = {'REGISTER', 'UNDO'}
 
@@ -791,8 +791,8 @@ import numpy as np
 import bpy
 import numpy as np
 
-class AUTO_REMESHER_OT_corner_color_majority_fill(bpy.types.Operator):
-    bl_idname = "auto_remesher.corner_color_majority_fill"
+class SKETCH_REMESHER_OT_corner_color_majority_fill(bpy.types.Operator):
+    bl_idname = "sketch_remesher.corner_color_majority_fill"
     bl_label = "Corner Color Majority Fill"
     bl_description = ("For each vertex, if any of its face-corner colors are not white, "
                       "fill all corners with that vertex's most prevalent non-white color.")
@@ -958,8 +958,8 @@ class AUTO_REMESHER_OT_corner_color_majority_fill(bpy.types.Operator):
 
 
 
-class AUTO_REMESHER_OT_extract_marked_corners_to_points(bpy.types.Operator):
-    bl_idname = "auto_remesher.extract_marked_corners"
+class SKETCH_REMESHER_OT_extract_marked_corners_to_points(bpy.types.Operator):
+    bl_idname = "sketch_remesher.extract_marked_corners"
     bl_label = "Extract Marked Corners To Points"
     bl_description = (
         "From selected crease layers, collect face-corner color data and create a point cloud "
@@ -1135,8 +1135,8 @@ class AUTO_REMESHER_OT_extract_marked_corners_to_points(bpy.types.Operator):
         
         
         
-class AUTO_REMESHER_OT_build_polyrails_from_edges(bpy.types.Operator):
-    bl_idname = "auto_remesher.build_polyrails_from_edges"
+class SKETCH_REMESHER_OT_build_polyrails_from_edges(bpy.types.Operator):
+    bl_idname = "sketch_remesher.build_polyrails_from_edges"
     bl_label = "Build Polyrails"
     bl_description = "Builds a collection of edge rails (polyrails) given a collection of edges."
     
@@ -1332,8 +1332,8 @@ from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 from ..utils import props_accessor as p
 
 
-class AUTO_REMESHER_OT_merge_parallel_polyrails(bpy.types.Operator):
-    bl_idname = "auto_remesher.merge_parallel_polyrails"
+class SKETCH_REMESHER_OT_merge_parallel_polyrails(bpy.types.Operator):
+    bl_idname = "sketch_remesher.merge_parallel_polyrails"
     bl_label = "Merge Parallel Polyrails"
     bl_description = ("Merge sufficiently parallel & nearby polyrails into singular polylines "
                       "(attribute-only; per selected crease layer).")
@@ -1745,8 +1745,8 @@ from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 from ..utils import props_accessor as p
 
 
-class AUTO_REMESHER_OT_cluster_edges_to_rails(bpy.types.Operator):
-    bl_idname = "auto_remesher.cluster_edges_to_rails"
+class SKETCH_REMESHER_OT_cluster_edges_to_rails(bpy.types.Operator):
+    bl_idname = "sketch_remesher.cluster_edges_to_rails"
     bl_label = "Cluster Edges → Rails (No Graph)"
     bl_description = ("Cluster crease edges into rails by direction + perpendicular distance + optional along-gap. "
                       "Writes POLYRAIL_ID and POLYRAIL_SEQ_ID.")
@@ -1985,8 +1985,8 @@ class AUTO_REMESHER_OT_cluster_edges_to_rails(bpy.types.Operator):
         
         
         
-class AUTO_REMESHER_OT_collapse_thick_creases(bpy.types.Operator):
-    bl_idname = "auto_remesher.collapse_thick_creases"
+class SKETCH_REMESHER_OT_collapse_thick_creases(bpy.types.Operator):
+    bl_idname = "sketch_remesher.collapse_thick_creases"
     bl_label = "Collapse Thick Creases (Attribute)"
     bl_description = (
         "Collapse thick painted crease bands directly in a face-corner color attribute. "
@@ -2027,8 +2027,8 @@ class AUTO_REMESHER_OT_collapse_thick_creases(bpy.types.Operator):
         return -1
 
 
-class AUTO_REMESHER_OT_set_merge_to_edge_brush(bpy.types.Operator):
-    bl_idname = "auto_remesher.set_merge_to_edge_brush"
+class SKETCH_REMESHER_OT_set_merge_to_edge_brush(bpy.types.Operator):
+    bl_idname = "sketch_remesher.set_merge_to_edge_brush"
     bl_label = "Set Merge-To-Edge Brush"
     bl_description = "Prepare a faint transparent brush for painting a collapse mask"
     bl_options = {'REGISTER', 'UNDO'}
@@ -2070,8 +2070,8 @@ class AUTO_REMESHER_OT_set_merge_to_edge_brush(bpy.types.Operator):
 
 
 
-class AUTO_REMESHER_OT_apply_merge_to_edge_paint(bpy.types.Operator):
-    bl_idname = "auto_remesher.apply_merge_to_edge_paint"
+class SKETCH_REMESHER_OT_apply_merge_to_edge_paint(bpy.types.Operator):
+    bl_idname = "sketch_remesher.apply_merge_to_edge_paint"
     bl_label = "Apply Merge-To-Edge"
     bl_description = "Collapse painted region into a single edge following the original shape"
     bl_options = {'REGISTER', 'UNDO'}
@@ -2093,7 +2093,7 @@ class AUTO_REMESHER_OT_apply_merge_to_edge_paint(bpy.types.Operator):
     def execute(self, context):
         try:
             # Reuse topology generation to get a crisp line object
-            op = bpy.ops.auto_remesher.generate_topology_from_attribute
+            op = bpy.ops.sketch_remesher.generate_topology_from_attribute
             kw = dict(color_attr_name=self.color_attr_name,
                       deviation_eps=self.deviation_eps,
                       cluster_radius=self.cluster_radius,
@@ -2107,8 +2107,8 @@ class AUTO_REMESHER_OT_apply_merge_to_edge_paint(bpy.types.Operator):
             return {'CANCELLED'}
 
 
-class AUTO_REMESHER_OT_merge_painted_to_edge_inplace(bpy.types.Operator):
-    bl_idname = "auto_remesher.merge_painted_to_edge_inplace"
+class SKETCH_REMESHER_OT_merge_painted_to_edge_inplace(bpy.types.Operator):
+    bl_idname = "sketch_remesher.merge_painted_to_edge_inplace"
     bl_label = "Merge Painted To Edge (In-Place)"
     bl_description = "Collapse painted crease region in-place on the attribute, guided by the brush mask"
     bl_options = {'REGISTER', 'UNDO'}
@@ -2290,7 +2290,7 @@ class AUTO_REMESHER_OT_merge_painted_to_edge_inplace(bpy.types.Operator):
             except Exception:
                 pass
             try:
-                layer_id = AUTO_REMESHER_OT_collapse_thick_creases._parse_layer_id_from_attr_name(attr_name)
+                layer_id = SKETCH_REMESHER_OT_collapse_thick_creases._parse_layer_id_from_attr_name(attr_name)
                 attr_utils.set_corner_layer_color(mesh, layer_id, data=collapsed.ravel(), edit=False)
                 attr_utils.display_chosen_layer(mesh, layer_id)
             except Exception:
@@ -2418,9 +2418,9 @@ def _inspect_attributes(context, obj, me, selected_attr="ALL"):
 
 
 # ---------- Operator ----------
-class AUTO_REMESHER_OT_attr_inspector_refresh(bpy.types.Operator):
+class SKETCH_REMESHER_OT_attr_inspector_refresh(bpy.types.Operator):
     """Refresh the Attribute Inspector output"""
-    bl_idname = "auto_remesher.attr_inspector_refresh"
+    bl_idname = "sketch_remesher.attr_inspector_refresh"
     bl_label = "Refresh"
     bl_options = {'INTERNAL'}
 
@@ -2447,8 +2447,8 @@ class AUTO_REMESHER_OT_attr_inspector_refresh(bpy.types.Operator):
     
     
     
-class AUTO_REMESHER_OT_show_polyrails(bpy.types.Operator):
-    bl_idname = "auto_remesher.show_polyrails"
+class SKETCH_REMESHER_OT_show_polyrails(bpy.types.Operator):
+    bl_idname = "sketch_remesher.show_polyrails"
     bl_label = "Show Polyrails"
     bl_description = "Paint a CORNER color attribute where each polyrail is shown in a different color"
     bl_options = {'REGISTER', 'UNDO'}
@@ -2598,7 +2598,7 @@ class AUTO_REMESHER_OT_show_polyrails(bpy.types.Operator):
         h = (h + (rng.random(K, dtype=np.float32) - 0.5) * 0.03) % 1.0
         s = np.full(K, 0.75, dtype=np.float32)
         v = np.full(K, 0.95, dtype=np.float32)
-        rgb = AUTO_REMESHER_OT_show_polyrails._hsv_to_rgb(h, s, v)
+        rgb = SKETCH_REMESHER_OT_show_polyrails._hsv_to_rgb(h, s, v)
         rgba = np.concatenate([rgb, np.ones((K, 1), dtype=np.float32)], axis=1)
         return rgba
 

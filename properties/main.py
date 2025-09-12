@@ -6,7 +6,7 @@ from .inspector import AutoRemesherInspectorProperties
 
 
 class AutoRemesherProperties(bpy.types.PropertyGroup):
-    __blender_context_target__ = ("Scene", "auto_remesher")
+    __blender_context_target__ = ("Scene", "sketch_remesher")
 
     server: bpy.props.PointerProperty(type=AutoRemesherServerProperties)
     generator: bpy.props.PointerProperty(type=AutoRemesherGeneratorProperties)

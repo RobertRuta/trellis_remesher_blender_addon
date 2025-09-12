@@ -32,7 +32,7 @@ def handle_mesh_generation_result(result):
     bpy.ops.import_scene.gltf(filepath=mesh_path)
     mesh = bpy.context.selected_objects[0]
 
-    props = bpy.context.scene.auto_remesher
+    props = bpy.context.scene.sketch_remesher
     props.remesher.mesh = mesh
     props.remesher.mesh.name = mesh_name
     props.remesher.mesh["source"] = result["source"]

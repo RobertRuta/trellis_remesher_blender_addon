@@ -4,8 +4,8 @@ from ..utils import props_accessor as p
 from mathutils import kdtree
 
 
-class AUTO_REMESHER_OT_generate_topology_from_attribute(bpy.types.Operator):
-    bl_idname = "auto_remesher.generate_topology_from_attribute"
+class SKETCH_REMESHER_OT_generate_topology_from_attribute(bpy.types.Operator):
+    bl_idname = "sketch_remesher.generate_topology_from_attribute"
     bl_label = "Generate Topology From VC Attribute"
     bl_description = "Build a thin edge graph from a face-corner color attribute (post-collapsed)."
     bl_options = {'REGISTER', 'UNDO'}

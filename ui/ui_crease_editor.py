@@ -1,7 +1,7 @@
 import bpy
 
 
-class VIEW3D_PT_autoremesher_crease_editor(bpy.types.Panel):
+class VIEW3D_PT_Sketch_Remesher_Crease_Editor(bpy.types.Panel):
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "Auto Remesher"
@@ -9,7 +9,7 @@ class VIEW3D_PT_autoremesher_crease_editor(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        props = context.scene.auto_remesher
+        props = context.scene.sketch_remesher
         rprops = props.remesher
 
         col = layout.column(align=True)
@@ -24,7 +24,7 @@ class VIEW3D_PT_autoremesher_crease_editor(bpy.types.Panel):
         row.prop(rprops, "collapse_deviation_eps", text="Deviation Eps")
         row.prop(rprops, "collapse_cluster_radius", text="Cluster R")
 
-        op = box.operator("auto_remesher.collapse_thick_creases", text="Build Thin Edge Graph")
+        op = box.operator("sketch_remesher.collapse_thick_creases", text="Build Thin Edge Graph")
         if rprops.mask_color_attribute_name:
             op.color_attr_name = rprops.mask_color_attribute_name
         # Pass stable properties into operator to avoid UI flicker
@@ -34,7 +34,7 @@ class VIEW3D_PT_autoremesher_crease_editor(bpy.types.Panel):
         # Alternative: curve-through-space collapse via topology_generation
         box.separator()
         box.label(text="Alternative Collapse (Graph Topology)")
-        op2 = box.operator("auto_remesher.generate_topology_from_attribute", text="Generate Crisp Line Object")
+        op2 = box.operator("sketch_remesher.generate_topology_from_attribute", text="Generate Crisp Line Object")
         if rprops.mask_color_attribute_name:
             op2.color_attr_name = rprops.mask_color_attribute_name
         op2.deviation_eps = rprops.collapse_deviation_eps
@@ -47,15 +47,15 @@ class VIEW3D_PT_autoremesher_crease_editor(bpy.types.Panel):
         row.prop(rprops, "crease_painter_enabled", text="Enable Painter")
         sub = box.column(align=True)
         sub.enabled = rprops.crease_painter_enabled
-        br = sub.operator("auto_remesher.set_merge_to_edge_brush", text="Select Merge-To-Edge Brush")
+        br = sub.operator("sketch_remesher.set_merge_to_edge_brush", text="Select Merge-To-Edge Brush")
         if rprops.mask_color_attribute_name:
             br.color_attr_name = rprops.mask_color_attribute_name
-        ap = sub.operator("auto_remesher.apply_merge_to_edge_paint", text="Apply Merge-To-Edge")
+        ap = sub.operator("sketch_remesher.apply_merge_to_edge_paint", text="Apply Merge-To-Edge")
         if rprops.mask_color_attribute_name:
             ap.color_attr_name = rprops.mask_color_attribute_name
         ap.deviation_eps = rprops.collapse_deviation_eps
         ap.cluster_radius = rprops.collapse_cluster_radius
-        ip = sub.operator("auto_remesher.merge_painted_to_edge_inplace", text="Apply In-Place Merge")
+        ip = sub.operator("sketch_remesher.merge_painted_to_edge_inplace", text="Apply In-Place Merge")
         if rprops.mask_color_attribute_name:
             ip.color_attr_name = rprops.mask_color_attribute_name
         ip.deviation_eps = rprops.collapse_deviation_eps

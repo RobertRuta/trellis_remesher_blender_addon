@@ -8,7 +8,7 @@ class TRELLIS_OT_generate_mesh(bpy.types.Operator):
     bl_description = "Run the TRELLIS generator subprocess"
 
     def execute(self, context):
-        props = context.scene.auto_remesher
+        props = context.scene.sketch_remesher
 
         props_dict = {
             "text_prompt": props.generator.text_prompt.strip(),

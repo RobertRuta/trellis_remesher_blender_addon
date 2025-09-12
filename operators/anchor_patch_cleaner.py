@@ -6,9 +6,9 @@ from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 
 
 
-class MESH_OT_clean_checkered_patches(bpy.types.Operator):
+class SKETCH_REMESHER_OT_Clean_Checkered_Patches(bpy.types.Operator):
     """Clean checkered crease patches by marking degree-4 anchor clusters as dissolved"""
-    bl_idname = "auto_remesher.clean_checkered_patches"
+    bl_idname = "sketch_remesher.clean_checkered_patches"
     bl_label = "Clean Checkered Crease Patches"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -160,7 +160,7 @@ class MESH_OT_clean_checkered_patches(bpy.types.Operator):
             bm.free()
             
             try:
-                bpy.ops.auto_remesher.vp_crease_vis()
+                bpy.ops.sketch_remesher.visualise_creases()
             except Exception as e:
                 self.report({'WARNING'}, "Failed to visualise creases.")
                 
@@ -172,9 +172,9 @@ class MESH_OT_clean_checkered_patches(bpy.types.Operator):
 
 
 
-class AUTO_REMESHER_OT_clean_striped_patches(bpy.types.Operator):
+class SKETCH_REMESHER_OT_Clean_Striped_Patches(bpy.types.Operator):
     """Clean checkered crease patches by marking degree-4 anchor clusters as dissolved"""
-    bl_idname = "auto_remesher.clean_striped_patches"
+    bl_idname = "sketch_remesher.clean_striped_patches"
     bl_label = "Clean Checkered Crease Patches"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -271,7 +271,7 @@ class AUTO_REMESHER_OT_clean_striped_patches(bpy.types.Operator):
             bm.free()
             
             try:
-                bpy.ops.auto_remesher.vp_crease_vis()
+                bpy.ops.sketch_remesher.visualise_creases()
             except Exception as e:
                 self.report({'WARNING'}, "Failed to visualise creases.")
                 

@@ -11,8 +11,8 @@ from ..utils import props_accessor as p
 from ..utils import mesh_attr_utils as attr_utils
 
 
-class AUTO_REMESHER_OT_detect_creases(bpy.types.Operator):
-    bl_idname = "auto_remesher.detect_creases"
+class SKETCH_REMESHER_OT_Detect_Creases(bpy.types.Operator):
+    bl_idname = "sketch_remesher.detect_creases"
     bl_label = "Detect Creases"
     bl_description = "Detect hard edges by dihedral angle and set edge crease layers"
 
@@ -82,7 +82,7 @@ class AUTO_REMESHER_OT_detect_creases(bpy.types.Operator):
         try:
             p.clear_crease_layers(context)
             p.build_crease_layers_from_thresholds(context)
-            bpy.ops.auto_remesher.vp_crease_vis()
+            bpy.ops.sketch_remesher.visualise_creases()
         except Exception as e:
             self.report({'WARNING'}, f"Crease visualiser failed. Skipping...")
         
@@ -90,8 +90,8 @@ class AUTO_REMESHER_OT_detect_creases(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class AUTO_REMESHER_OT_clear_creases(bpy.types.Operator):
-    bl_idname = "auto_remesher.clear_creases"
+class SKETCH_REMESHER_OT_Clear_Creases(bpy.types.Operator):
+    bl_idname = "sketch_remesher.clear_creases"
     bl_label = "Clear Creases"
     bl_description = "Clear all edge crease layers on the selected mesh"
 

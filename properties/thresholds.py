@@ -17,9 +17,9 @@ class AutoRemesherThresholdItem(bpy.types.PropertyGroup):
 
 def _on_toggle_visibility(self, context):
     if self.is_visible:
-        bpy.ops.auto_remesher.draw_selected_layer(selected_layer_id=self.layer_id)
+        bpy.ops.sketch_remesher.draw_selected_layer(selected_layer_id=self.layer_id)
     else:
-        bpy.ops.auto_remesher.clear_selected_layer(selected_layer_id=self.layer_id)
+        bpy.ops.sketch_remesher.clear_selected_layer(selected_layer_id=self.layer_id)
         
 
 class AutoRemesherLayerItem(bpy.types.PropertyGroup):
@@ -43,7 +43,7 @@ class AutoRemesherLayerItem(bpy.types.PropertyGroup):
     
     def get_buffer(self, context):
         attr_name = self.color_attr_name
-        mesh = context.scene.auto_remesher.remesher.mesh.data
+        mesh = context.scene.sketch_remesher.remesher.mesh.data
         
         color_attrs = getattr(mesh, "color_attributes", None)
         color_attr = color_attrs.get(attr_name)

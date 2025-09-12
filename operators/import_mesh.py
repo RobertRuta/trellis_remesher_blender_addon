@@ -1,8 +1,8 @@
 import bpy
 
 
-class AUTO_REMESHER_OT_import_mesh(bpy.types.Operator):
-    bl_idname = "auto_remesher.import_mesh"
+class SKETCH_REMESHER_OT_Import_Mesh(bpy.types.Operator):
+    bl_idname = "sketch_remesher.import_mesh"
     bl_label = "Import Mesh"
     bl_description = "Import a mesh file and set it as the target."
 
@@ -48,7 +48,7 @@ class AUTO_REMESHER_OT_import_mesh(bpy.types.Operator):
         imported_obj.select_set(True)
         context.view_layer.objects.active = imported_obj
 
-        context.scene.auto_remesher.remesher.mesh = imported_obj
+        context.scene.sketch_remesher.remesher.mesh = imported_obj
         return {'FINISHED'}
 
     def invoke(self, context, event):

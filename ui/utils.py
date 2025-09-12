@@ -2,8 +2,8 @@ import bpy
 
 
 # TODO: Need to ensure these are locked to multi mode
-class AUTO_REMESHER_UL_thresholds(bpy.types.UIList):
-    bl_idname = "AUTO_REMESHER_UL_thresholds"
+class SKETCH_REMESHER_UL_Thresholds(bpy.types.UIList):
+    bl_idname = "SKETCH_REMESHER_UL_thresholds"
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         if item is None:
@@ -18,8 +18,8 @@ class AUTO_REMESHER_UL_thresholds(bpy.types.UIList):
         row.prop(item, "color", text="")
 
 
-class AUTO_REMESHER_UL_layers(bpy.types.UIList):
-    bl_idname = "AUTO_REMESHER_UL_layers"
+class SKETCH_REMESHER_UL_Layers(bpy.types.UIList):
+    bl_idname = "SKETCH_REMESHER_UL_layers"
 
     # Optional: nicer spacing across compact rows
     use_filter_show = False

@@ -1,7 +1,7 @@
 import bpy
 
 
-class VIEW3D_PT_autoremesher_loader(bpy.types.Panel):
+class VIEW3D_PT_Sketch_Remesher_Loader(bpy.types.Panel):
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "Auto Remesher"
@@ -9,7 +9,7 @@ class VIEW3D_PT_autoremesher_loader(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        props = context.scene.auto_remesher
+        props = context.scene.sketch_remesher
         rprops = props.remesher
 
         mesh_info_box = layout.box()
@@ -36,4 +36,4 @@ class VIEW3D_PT_autoremesher_loader(bpy.types.Panel):
 
         row2 = layout.row(align=True)
         row2.label(text="Import New Mesh:")
-        row2.operator("auto_remesher.import_mesh", text="Open", icon='FILE_FOLDER')
+        row2.operator("sketch_remesher.import_mesh", text="Open", icon='FILE_FOLDER')

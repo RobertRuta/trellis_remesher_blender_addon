@@ -44,9 +44,9 @@ def _degree(vert_id: int, offsets) -> int:
 
 
 
-class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
+class SKETCH_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
     """ Builds and visualises anchors from creased edges """
-    bl_idname = "auto_remesher.build_anchor_network"
+    bl_idname = "sketch_remesher.build_anchor_network"
     bl_label = "Build Anchors"
     
     anchor_color: bpy.props.FloatVectorProperty(
@@ -168,8 +168,8 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
         """
         Anchor if:
         * degree == 1  (endpoint), OR
-        * degree >= 2 and there is NO pair of incident edges that is within `th`
-        degrees of 180° (i.e., no pair with dot <= -cos(th)).
+        * degree >= 2 and there is at least one pair of incident edges that is within `th`
+        degrees of 180° (i.e., no pair with dot >= -cos(th)).
 
         Returns:
             anchor_ids: np.ndarray of shape (V,)
@@ -249,8 +249,8 @@ class AUTO_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
 
 
 
-class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
-    bl_idname = "auto_remesher.build_topology_from_anchors"
+class SKETCH_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
+    bl_idname = "sketch_remesher.build_topology_from_anchors"
     bl_label = "Build Anchor Topology"
     
     
@@ -430,8 +430,8 @@ class AUTO_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
         
         
 
-class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator):
-    bl_idname = "auto_remesher.project_creased_from_anchor_endpoints"
+class SKETCH_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator):
+    bl_idname = "sketch_remesher.project_creased_from_anchor_endpoints"
     bl_label = "Project Creases"
 
 
@@ -490,7 +490,7 @@ class AUTO_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operator)
             crease_ids_attr.set_data(updated_crease_ids)
             
             try:
-                bpy.ops.auto_remesher.vp_crease_vis()
+                bpy.ops.sketch_remesher.visualise_creases()
             except Exception as e:
                 self.report({'WARNING'}, "Failed to visualise creases.")
                 

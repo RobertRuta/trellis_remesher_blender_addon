@@ -7,8 +7,8 @@ from ..utils.bl_mesh_attribute import BlenderMeshAttribute
 
 
 
-class AUTO_REMESHER_OT_vp_crease_visualiser(bpy.types.Operator):
-    bl_idname = "auto_remesher.vp_crease_vis"
+class SKETCH_REMESHER_OT_Visualise_Creases(bpy.types.Operator):
+    bl_idname = "sketch_remesher.visualise_creases"
     bl_label = "Apply VP Crease Visualiser"
     bl_description = "Apply vertex paint visualization of crease edges using face corner colors"
 
@@ -57,8 +57,8 @@ class AUTO_REMESHER_OT_vp_crease_visualiser(bpy.types.Operator):
             if was_edit:
                 bpy.ops.object.mode_set(mode='EDIT')
             
-            bpy.ops.auto_remesher.set_shading_mode_to_attribute()
-            # bpy.ops.auto_remesher.corner_color_majority_fill(
+            bpy.ops.sketch_remesher.set_shading_mode_to_attribute()
+            # bpy.ops.sketch_remesher.corner_color_majority_fill(
             #     color_attr_name="ar_L0_crease_color"
             # )
             self.report({'INFO'}, "Successfully created attributes.")
@@ -70,8 +70,8 @@ class AUTO_REMESHER_OT_vp_crease_visualiser(bpy.types.Operator):
 
 
 
-class AUTO_REMESHER_OT_clear_vp_visualisation(bpy.types.Operator):
-    bl_idname = "auto_remesher.clear_vp_vis"
+class SKETCH_REMESHER_OT_clear_vp_visualisation(bpy.types.Operator):
+    bl_idname = "sketch_remesher.clear_vp_vis"
     bl_label = "Clear VP Visualisation"
     bl_description = "Delete all vertex paint visualization attributes ending with '_crease_color'"
 
@@ -97,14 +97,14 @@ class AUTO_REMESHER_OT_clear_vp_visualisation(bpy.types.Operator):
 
 
 
-class AUTO_REMESHER_OT_draw_selected_layer(bpy.types.Operator):
-    bl_idname = "auto_remesher.draw_selected_layer"
+class SKETCH_REMESHER_OT_draw_selected_layer(bpy.types.Operator):
+    bl_idname = "sketch_remesher.draw_selected_layer"
     bl_label = "Draw Selected Layer"
     
     selected_layer_id: bpy.props.IntProperty(default=-1)
     
     def execute(self, context):
-        props = context.scene.auto_remesher
+        props = context.scene.sketch_remesher
         rprops = props.remesher
         
         layer_id = self.selected_layer_id
@@ -126,8 +126,8 @@ class AUTO_REMESHER_OT_draw_selected_layer(bpy.types.Operator):
         
         
         
-class AUTO_REMESHER_OT_hide_selected_layer(bpy.types.Operator):
-    bl_idname = "auto_remesher.clear_selected_layer"
+class SKETCH_REMESHER_OT_hide_selected_layer(bpy.types.Operator):
+    bl_idname = "sketch_remesher.clear_selected_layer"
     bl_label = "Clear Selected Layer"
     
     selected_layer_id: bpy.props.IntProperty(default=-1)
@@ -155,8 +155,8 @@ class AUTO_REMESHER_OT_hide_selected_layer(bpy.types.Operator):
     
     
     
-class AUTO_REMESHER_OT_set_shading_mode(bpy.types.Operator):
-    bl_idname = "auto_remesher.set_shading_mode_to_attribute"
+class SKETCH_REMESHER_OT_set_shading_mode(bpy.types.Operator):
+    bl_idname = "sketch_remesher.set_shading_mode_to_attribute"
     bl_label = "Set Viewport Shading to Attribute"
     bl_description = "Set Solid mode color to 'Attribute' in the active 3D View"
     bl_options = {'REGISTER', 'UNDO'}

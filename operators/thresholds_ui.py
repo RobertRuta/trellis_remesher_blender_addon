@@ -2,13 +2,13 @@ import random
 import bpy
 
 
-class AUTO_REMESHER_OT_threshold_add(bpy.types.Operator):
-    bl_idname = "auto_remesher.threshold_add"
+class SKETCH_REMESHER_OT_Threshold_Add(bpy.types.Operator):
+    bl_idname = "sketch_remesher.threshold_add"
     bl_label = "Add Threshold"
     bl_description = "Add a new crease threshold"
 
     def execute(self, context):
-        rprops = context.scene.auto_remesher.remesher
+        rprops = context.scene.sketch_remesher.remesher
         thresholds = rprops.multi_thresholds
         
         # Add new threshold
@@ -27,13 +27,13 @@ class AUTO_REMESHER_OT_threshold_add(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class AUTO_REMESHER_OT_threshold_remove(bpy.types.Operator):
-    bl_idname = "auto_remesher.threshold_remove"
+class SKETCH_REMESHER_OT_Threshold_Remove(bpy.types.Operator):
+    bl_idname = "sketch_remesher.threshold_remove"
     bl_label = "Remove Threshold"
     bl_description = "Remove the selected threshold"
 
     def execute(self, context):
-        rprops = context.scene.auto_remesher.remesher
+        rprops = context.scene.sketch_remesher.remesher
         thresholds = rprops.multi_thresholds
         idx = rprops.thresholds_index
         if 0 <= idx < len(thresholds):
@@ -44,13 +44,13 @@ class AUTO_REMESHER_OT_threshold_remove(bpy.types.Operator):
         return {'FINISHED'}            
 
 
-class AUTO_REMESHER_OT_generate_finer_detail(bpy.types.Operator):
-    bl_idname = "auto_remesher.generate_finer_detail"
+class SKETCH_REMESHER_OT_Generate_Finer_Detail(bpy.types.Operator):
+    bl_idname = "sketch_remesher.generate_finer_detail"
     bl_label = "Show Finer Detail"
     bl_description = "Create two sub-thresholds at 1/2 and 1/4 of the current angle with darker shades, and switch to Multi mode"
 
     def execute(self, context):
-        rprops = context.scene.auto_remesher.remesher
+        rprops = context.scene.sketch_remesher.remesher
         base_angle = float(rprops.crease_angle_threshold)
         base_color = rprops.single_threshold_color
         thresholds = rprops.multi_thresholds
@@ -81,13 +81,13 @@ class AUTO_REMESHER_OT_generate_finer_detail(bpy.types.Operator):
         return {'FINISHED'}
     
     
-class AUTO_REMESHER_OT_set_threshold_mode(bpy.types.Operator):
-    bl_idname = "auto_remesher.set_threshold_mode"
+class SKETCH_REMESHER_OT_Set_Threshold_Mode(bpy.types.Operator):
+    bl_idname = "sketch_remesher.set_threshold_mode"
     bl_label = "Set Threshold Mode"
 
     use_single: bpy.props.BoolProperty()
 
     def execute(self, context):
-        rprops = context.scene.auto_remesher.remesher
+        rprops = context.scene.sketch_remesher.remesher
         rprops.is_single_threshold = self.use_single
         return {'FINISHED'}
