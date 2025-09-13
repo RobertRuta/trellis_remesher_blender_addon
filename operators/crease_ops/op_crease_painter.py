@@ -183,6 +183,16 @@ class SKETCH_REMESHER_OT_Painter_Connect_Brush(SketchRemesherPainterBrushBase):
 
 
 
+class SKETCH_REMESHER_OT_Painter_Extend_Brush(SketchRemesherPainterBrushBase):
+    bl_idname = "crease_painter.extend_brush"
+    bl_label = "Extend Brush"
+    brush = "extend"
+    target = "crease"
+    color = (1.0, 0.6, 0.0, 0.5)
+    strength = 0.6
+
+
+
 class SKETCH_REMESHER_OT_Painter_Clear_Selection(bpy.types.Operator):
     bl_idname = "crease_painter.clear_selection"
     bl_label = "Clear Painter Selection"
@@ -219,55 +229,39 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
     bl_description = "Base class for painter apply operators. Do not call directly."
 
 
-    def _compute_mask_from_display(self, mesh_obj, rprops) -> np.ndarray:
-        # Predict expected color after painting MIX with known brush over the PAINT_INIT snapshot
-        display_attr = BlenderMeshAttribute(mesh_obj, attr_group="DISPLAY", create=False)
-        cur = display_attr.get_data().astype(np.float32, copy=False)
-
-        layer_id = int(getattr(rprops, "edit_layer_id", -1))
-        if layer_id < 0:
-            # Fallback: nothing selected by this method
-            return np.zeros(cur.shape[0], dtype=bool)
-
-        # Which corners belong to the target layer?
-        corner_layer_ids = attr_util.extract_corner_layer_ids(mesh_obj)
-        corners_in_layer = (corner_layer_ids == np.int32(layer_id))
-        if not np.any(corners_in_layer):
-            return np.zeros(cur.shape[0], dtype=bool)
-
-        # Use the PAINT_INIT snapshot as the base color for exact prediction
+    def _compute_selection_masks(self, mesh_obj, rprops) -> tuple:
+        """Return (selected_corner_mask, selected_creased_corner_mask).
+        selected_corner_mask marks all corners painted by the user (no crease filter).
+        selected_creased_corner_mask further restricts to corners belonging to a crease (active layer if set).
+        """
+        # Read display and baseline
+        try:
+            display_attr = BlenderMeshAttribute(mesh_obj, attr_group="DISPLAY", create=False)
+            cur = display_attr.get_data().astype(np.float32, copy=False)
+        except Exception:
+            return np.zeros(len(mesh_obj.data.loops), dtype=bool), np.zeros(len(mesh_obj.data.loops), dtype=bool)
         try:
             init_attr = BlenderMeshAttribute(mesh_obj, attr_group="PAINT_INIT", create=False)
             init = init_attr.get_data().astype(np.float32, copy=False)
         except Exception:
-            # Fallback to current display if no snapshot, which may degrade selection
             init = cur
-        init_rgb = init[:, :3]
+
         cur_rgb = cur[:, :3]
-
-        # Brush preset
-        brush_rgba = np.array(getattr(rprops, "painter_brush_color", (0.1, 0.85, 1.0, 0.25)), dtype=np.float32)
-        brush_rgb = brush_rgba[:3]
-        strength = float(getattr(rprops, "painter_brush_strength", brush_rgba[3] if brush_rgba.shape[0] >= 4 else 0.35))
-        strength = float(np.clip(strength, 0.0, 1.0))
-
-        # Expected MIX: C' = (1-s)*C_init + s*B
-        expected_rgb = (1.0 - strength) * init_rgb + strength * brush_rgb[None, :]
-        # Robust fallback: consider any significant deviation from init as painted
-        delta_from_init = np.abs(cur_rgb - init_rgb)
-        delta_max = np.max(delta_from_init, axis=1)
-
-        # Compare only the corners in this layer
-        diff = np.abs(cur_rgb - expected_rgb)
+        init_rgb = init[:, :3]
+        delta = np.abs(cur_rgb - init_rgb)
+        delta_max = np.max(delta, axis=1)
         eps = float(getattr(rprops, "painter_selection_rgb_eps", 0.08))
-        predicted_match = np.all(diff <= eps, axis=1)
-        # Mark as selected if predicted_match or large deviation from init
-        dev_thresh = max(eps * 1.5, 0.05)
-        within = predicted_match | (delta_max >= dev_thresh)
+        selected_corner_mask = delta_max > eps
 
-        mask = np.zeros(cur.shape[0], dtype=bool)
-        mask[corners_in_layer] = within[corners_in_layer]
-        return mask
+        # Crease-filtered selection
+        corner_layer_ids = attr_util.extract_corner_layer_ids(mesh_obj)
+        layer_id = int(getattr(rprops, "edit_layer_id", -1))
+        if layer_id >= 0:
+            corners_in_layer = (corner_layer_ids == np.int32(layer_id))
+        else:
+            corners_in_layer = (corner_layer_ids >= np.int32(0))
+        selected_creased_corner_mask = selected_corner_mask & corners_in_layer
+        return selected_corner_mask, selected_creased_corner_mask
 
 
     def _delete_masked_creases(self, mesh_obj, corner_mask: np.ndarray, rprops):
@@ -314,7 +308,7 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
         anchor_attr.set_data(anchor_ids)
 
 
-    def apply(self, context, mesh_obj, rprops, corner_mask: np.ndarray):
+    def apply(self, context, mesh_obj, rprops, selected_corner_mask: np.ndarray, selected_creased_corner_mask: np.ndarray):
         raise NotImplementedError("Derived painter apply operator must implement 'apply'.")
 
 
@@ -326,8 +320,8 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
                 self.report({'WARNING'}, "No mesh loaded.")
                 return {'CANCELLED'}
 
-            # Compute mask from painted DISPLAY vs baseline
-            corner_mask = self._compute_mask_from_display(mesh_obj, rprops)
+            # Compute selection masks from DISPLAY vs baseline
+            selected_corner_mask, selected_creased_corner_mask = self._compute_selection_masks(mesh_obj, rprops)
 
             # Delegate to derived operator implementation (ensure safe mode for writes)
             prev_mode = getattr(mesh_obj, "mode", 'OBJECT')
@@ -337,7 +331,7 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
                 except Exception:
                     pass
             try:
-                self.apply(context, mesh_obj, rprops, corner_mask)
+                self.apply(context, mesh_obj, rprops, selected_corner_mask, selected_creased_corner_mask)
             finally:
                 # Restore previous mode for user workflow
                 if prev_mode != 'OBJECT':
@@ -354,7 +348,7 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
 
             # Refresh crease visualization to reflect changes
             try:
-                bpy.ops.sketch_remesher.visualise_creases()
+                    bpy.ops.sketch_remesher.visualise_creases()
             except Exception:
                 pass
 
@@ -375,12 +369,12 @@ class SKETCH_REMESHER_OT_Painter_Apply_Delete(SKETCH_REMESHER_OT_Painter_Apply):
     bl_description = "Apply Delete brush effect to masked creases/anchors and restore display"
 
 
-    def apply(self, context, mesh_obj, rprops, corner_mask: np.ndarray):
+    def apply(self, context, mesh_obj, rprops, selected_corner_mask: np.ndarray, selected_creased_corner_mask: np.ndarray):
         target = getattr(rprops, "painter_target", "both")
         if target in ("crease", "both"):
-            self._delete_masked_creases(mesh_obj, corner_mask, rprops)
+            self._delete_masked_creases(mesh_obj, selected_creased_corner_mask, rprops)
         if target in ("anchor", "both"):
-            self._delete_masked_anchors(mesh_obj, corner_mask)
+            self._delete_masked_anchors(mesh_obj, selected_corner_mask)
 
 
 
@@ -390,7 +384,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Merge(SKETCH_REMESHER_OT_Painter_Apply):
     bl_description = "Apply Merge brush effect (not implemented)"
 
 
-    def apply(self, context, mesh_obj, rprops, corner_mask: np.ndarray):
+    def apply(self, context, mesh_obj, rprops, selected_corner_mask: np.ndarray, selected_creased_corner_mask: np.ndarray):
         raise NotImplementedError("Merge apply not implemented yet.")
 
 
@@ -401,11 +395,124 @@ class SKETCH_REMESHER_OT_Painter_Apply_Connect(SKETCH_REMESHER_OT_Painter_Apply)
     bl_description = "Apply Connect brush effect (not implemented)"
 
 
-    def apply(self, context, mesh_obj, rprops, corner_mask: np.ndarray):
+    def apply(self, context, mesh_obj, rprops, selected_corner_mask: np.ndarray, selected_creased_corner_mask: np.ndarray):
         raise NotImplementedError("Connect apply not implemented yet.")
 
 
 
+class SKETCH_REMESHER_OT_Painter_Apply_Extend(SKETCH_REMESHER_OT_Painter_Apply):
+    bl_idname = "crease_painter.apply_extend"
+    bl_label = "Apply Extend Brush"
+    bl_description = "Extend a selected endpoint crease straight within the painted selection"
+
+
+    def apply(self, context, mesh_obj, rprops, selected_corner_mask: np.ndarray, selected_creased_corner_mask: np.ndarray):
+        mesh = mesh_obj.data
+        layer_id = int(getattr(rprops, "edit_layer_id", -1))
+        if layer_id < 0:
+            raise RuntimeError("Select a crease layer to edit.")
+
+        # Get degree-1 anchor vertices in masked region
+        try:
+            anchor_attr = BlenderMeshAttribute(mesh_obj, attr_group="ANCHOR_ID", create=False)
+        except Exception:
+            raise RuntimeError("Build anchors first.")
+        anchor_ids = anchor_attr.get_data()
+        
+        # Convert selected corner mask to vertex mask (all painted corners)
+        nL = len(mesh.loops)
+        loop_vert_ids = np.empty(nL, dtype=np.int32)
+        mesh.loops.foreach_get("vertex_index", loop_vert_ids)
+        nV = len(mesh.vertices)
+        vert_mask = np.zeros(nV, dtype=bool)
+        np.maximum.at(vert_mask, loop_vert_ids, selected_corner_mask)
+
+        # Find degree-1 anchors in masked region
+        endpoint_verts = np.where((anchor_ids == 1) & vert_mask)[0]
+        if endpoint_verts.size == 0:
+            return
+
+        # Get mesh data
+        nE = len(mesh.edges)
+        edge_verts = np.empty(nE * 2, dtype=np.int32)
+        mesh.edges.foreach_get('vertices', edge_verts)
+        edge_verts = edge_verts.reshape(-1, 2)
+
+        verts_xyz = np.empty(nV * 3, dtype=np.float32)
+        mesh.vertices.foreach_get('co', verts_xyz)
+        verts_xyz = verts_xyz.reshape(-1, 3)
+
+        # Build adjacency and edge lookup
+        from collections import defaultdict
+        adj = defaultdict(list)
+        edge_lookup = {}
+        for eid, (v0, v1) in enumerate(edge_verts):
+            adj[v0].append(v1)
+            adj[v1].append(v0)
+            edge_lookup[frozenset((v0, v1))] = eid
+
+        # Get crease data
+        crease_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID", create=False)
+        crease_ids = crease_attr.get_data().copy()
+
+        cos_threshold = 0.9  # Angle tolerance
+
+        for endpoint in endpoint_verts:
+            # Find connected crease to get incoming direction
+            creased_neighbor = None
+            for neighbor in adj[endpoint]:
+                eid = edge_lookup.get(frozenset((endpoint, neighbor)))
+                if eid is not None and crease_ids[eid] >= 0:
+                    creased_neighbor = neighbor
+                    break
+            if creased_neighbor is None:
+                continue
+
+            # Get incoming direction
+            incoming_dir = verts_xyz[endpoint] - verts_xyz[creased_neighbor]
+            incoming_dir = incoming_dir / np.linalg.norm(incoming_dir)
+
+            # Walk straight from endpoint
+            current = endpoint
+            visited = {endpoint, creased_neighbor}
+            
+            while True:
+                # Find candidates in masked region
+                candidates = [nb for nb in adj[current] 
+                            if vert_mask[nb] and nb not in visited]
+                if not candidates:
+                    break
+
+                # Find most aligned candidate
+                best_nb = None
+                best_cos = -1
+                for nb in candidates:
+                    direction = verts_xyz[nb] - verts_xyz[current]
+                    direction = direction / np.linalg.norm(direction)
+                    cos = np.dot(incoming_dir, direction)
+                    if cos > best_cos:
+                        best_cos = cos
+                        best_nb = nb
+
+                if best_cos < cos_threshold:
+                    break
+
+                # Check if edge exists and isn't already creased
+                eid = edge_lookup.get(frozenset((current, best_nb)))
+                if eid is None or crease_ids[eid] >= 0:
+                    break
+
+                # Add crease and continue
+                crease_ids[eid] = layer_id
+                visited.add(best_nb)
+                current = best_nb
+                incoming_dir = (verts_xyz[current] - verts_xyz[list(visited)[-2]]) 
+                incoming_dir = incoming_dir / np.linalg.norm(incoming_dir)
+
+        crease_attr.set_data(crease_ids)
+
+            
+            
 class SKETCH_REMESHER_OT_Painter_Apply_Dispatch(bpy.types.Operator):
     bl_idname = "crease_painter.apply"
     bl_label = "Apply Brush"
@@ -430,6 +537,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Dispatch(bpy.types.Operator):
                 'DELETE': bpy.ops.crease_painter.apply_delete,
                 'MERGE': bpy.ops.crease_painter.apply_merge,
                 'CONNECT': bpy.ops.crease_painter.apply_connect,
+                'EXTEND': bpy.ops.crease_painter.apply_extend,
             }
             op = mapping.get(active_enum)
             if op is None:

@@ -29,6 +29,9 @@ class AutoRemesherPainterProperties(bpy.types.PropertyGroup):
             if v == 'MERGE':
                 bpy.ops.crease_painter.merge_brush()
                 return
+            if v == 'EXTEND':
+                bpy.ops.crease_painter.extend_brush()
+                return
         except Exception:
             pass
 
@@ -40,6 +43,7 @@ class AutoRemesherPainterProperties(bpy.types.PropertyGroup):
             ('DELETE',  'Delete',  'Delete brush'),
             ('CONNECT', 'Connect', 'Connect brush'),
             ('MERGE',   'Merge',   'Merge brush'),
+            ('EXTEND',  'Extend',  'Extend crease in straight line within selection'),
         ],
         default='NONE',
         update=_on_active_brush_changed,
