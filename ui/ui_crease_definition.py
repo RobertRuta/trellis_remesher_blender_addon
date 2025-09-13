@@ -210,11 +210,13 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
 def draw_layer_rows(layout, layers, is_edit_mode):
     for i, layer in enumerate(layers):
         is_being_edited = getattr(layer, "is_being_edited", False)
+        
         row = layout.row(align=True)
-        # reproduce your UIList draw_item here
+
         layer_id = row.row(align=True)
         layer_id.ui_units_x = 0.15
         layer_id.label(text=f"L{layer.layer_id}")
+        layer_id.enabled = not (is_edit_mode and not is_being_edited)
 
         row.prop(layer, "is_visible", text="", emboss=True,
                  icon=('HIDE_OFF' if layer.is_visible else 'HIDE_ON'))
@@ -230,13 +232,10 @@ def draw_layer_rows(layout, layers, is_edit_mode):
         if is_being_edited:
             edit_icon = 'CHECKBOX_HLT'
             operator_id = "sketch_remesher.apply_layer_edits"
-            edit_button.operator(operator_id, text="", icon=edit_icon)
+            edit_button.operator(operator_id, text="", icon=edit_icon, emboss=True)
             continue
         
         edit_icon = 'GREASEPENCIL'
         operator_id = "sketch_remesher.edit_layer"
-        op = edit_button.operator(operator_id, text="", icon=edit_icon)
+        op = edit_button.operator(operator_id, text="", icon=edit_icon, emboss=True)
         op.layer_id = i
-        
-        
-        
