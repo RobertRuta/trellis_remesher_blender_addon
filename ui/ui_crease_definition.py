@@ -162,7 +162,7 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
             _painter_on = getattr(rprops, "is_painter_mode", False)
             _painter_text = "Exit Painter" if _painter_on else "Painter"
             _painter_icon = 'CANCEL' if _painter_on else 'BRUSH_DATA'
-            paint_row.operator("sketch_remesher.init_crease_painter", text=_painter_text, icon=_painter_icon)
+            paint_row.operator("crease_painter.init", text=_painter_text, icon=_painter_icon)
             
             # Painter UI
             if getattr(rprops, "is_painter_mode", False):
@@ -179,22 +179,27 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
                 op_anchors = toggles_row.operator("wm.context_toggle", text="Anchors", depress=getattr(rprops, "painter_show_anchors", True))
                 op_anchors.data_path = "scene.sketch_remesher.remesher.painter_show_anchors"
 
-                # Brush grid (3 columns, variable rows)
+                # Brush grid with 3 columns and n rows
                 brushes = [
-                    ("delete", 'MESH_CIRCLE'),
-                    ("connect", 'DRIVER_DISTANCE'),
-                    ("merge", 'META_DATA'),
+                    ("crease_painter.delete_brush", "Delete", 'MESH_CIRCLE'),
+                    ("crease_painter.connect_brush", "Connect", 'DRIVER_DISTANCE'),
+                    ("crease_painter.merge_brush", "Merge", 'META_DATA'),
                 ]
-                grid = painter_box.grid_flow(row_major=True, columns=3, even_columns=True, even_rows=True, align=True)
-                for brush_name, icon in brushes:
-                    op = grid.operator("sketch_remesher.painter_brush", text=brush_name.title(), icon=icon)
-                    op.brush = brush_name
+                grid = painter_box.grid_flow(
+                    row_major=True,
+                    columns=3,
+                    even_columns=True,
+                    even_rows=True,
+                    align=False,
+                )
+                for op_idname, label, icon in brushes:
+                    grid.operator(op_idname, text=label, icon=icon)
 
                 # Centered Apply button under grid
                 painter_box.separator()
                 apply_row = painter_box.row()
                 apply_row.alignment = 'CENTER'
-                apply_row.operator("sketch_remesher.painter_apply", text="Apply", icon='CHECKMARK')
+                apply_row.operator("crease_painter.apply", text="Apply", icon='CHECKMARK')
             
             edit_box.operator("sketch_remesher.exit_edit_mode", text="Exit", icon='CANCEL')
         
