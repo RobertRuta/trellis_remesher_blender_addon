@@ -204,13 +204,7 @@ class SKETCH_REMESHER_OT_Painter_Clear_Selection(bpy.types.Operator):
                 display_attr.try_display()
             except Exception:
                 pass
-
-            # Clear active brush metadata
-            try:
-                rprops.painter_active_brush = ""
-            except Exception:
-                pass
-
+            
             self.report({'INFO'}, "Selection cleared.")
             return {'FINISHED'}
         except Exception as e:
@@ -421,15 +415,25 @@ class SKETCH_REMESHER_OT_Painter_Apply_Dispatch(bpy.types.Operator):
     def execute(self, context):
         try:
             rprops = p.get_rprops(context)
-            active = getattr(rprops, "painter_active_brush", "")
+            props = p.get_props(context)
+            active_enum = getattr(getattr(props, "painter", None), "active_brush", 'NONE')
+            # Fall back to legacy string if enum not set
+            if active_enum == 'NONE':
+                legacy = getattr(rprops, "painter_active_brush", "")
+                active_enum = {
+                    "delete": 'DELETE',
+                    "merge": 'MERGE',
+                    "connect": 'CONNECT',
+                }.get(legacy, 'NONE')
+
             mapping = {
-                "delete": bpy.ops.crease_painter.apply_delete,
-                "merge": bpy.ops.crease_painter.apply_merge,
-                "connect": bpy.ops.crease_painter.apply_connect,
+                'DELETE': bpy.ops.crease_painter.apply_delete,
+                'MERGE': bpy.ops.crease_painter.apply_merge,
+                'CONNECT': bpy.ops.crease_painter.apply_connect,
             }
-            op = mapping.get(active)
+            op = mapping.get(active_enum)
             if op is None:
-                self.report({'WARNING'}, f"No apply operator for brush '{active}'.")
+                self.report({'WARNING'}, f"No apply operator for brush '{active_enum}'.")
                 return {'CANCELLED'}
             result = op()
             # bpy.ops returns a set-like result; forward FINISHED/CANCELLED
