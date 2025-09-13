@@ -29,11 +29,10 @@ class SKETCH_REMESHER_OT_Init_Crease_Painter(bpy.types.Operator):
                 pass
 
             # Initialise painter visibility toggles if needed
-            if not hasattr(rprops, "painter_show_creases"):
-                # Safety for older saved files
-                setattr(rprops, "painter_show_creases", True)
-            if not hasattr(rprops, "painter_show_anchors"):
-                setattr(rprops, "painter_show_anchors", True)
+            if not hasattr(rprops, "crease_brushes_enabled"):
+                setattr(rprops, "crease_brushes_enabled", True)
+            if not hasattr(rprops, "anchor_brushes_enabled"):
+                setattr(rprops, "anchor_brushes_enabled", True)
 
             # Toggle painter mode
             rprops.is_painter_mode = not bool(rprops.is_painter_mode)
@@ -184,6 +183,42 @@ class SKETCH_REMESHER_OT_Painter_Connect_Brush(SketchRemesherPainterBrushBase):
 
 
 
+class SKETCH_REMESHER_OT_Painter_Clear_Selection(bpy.types.Operator):
+    bl_idname = "crease_painter.clear_selection"
+    bl_label = "Clear Painter Selection"
+    bl_description = "Restore DISPLAY from PAINT_INIT and clear active brush state"
+
+
+    def execute(self, context):
+        try:
+            rprops = p.get_rprops(context)
+            mesh_obj = rprops.mesh
+            if mesh_obj is None or getattr(mesh_obj, "type", None) != 'MESH':
+                return {'CANCELLED'}
+
+            # Restore DISPLAY from PAINT_INIT if present
+            try:
+                init_attr = BlenderMeshAttribute(mesh_obj, attr_group="PAINT_INIT", create=False)
+                display_attr = BlenderMeshAttribute(mesh_obj, attr_group="DISPLAY", create=True)
+                display_attr.set_data(init_attr.get_data())
+                display_attr.try_display()
+            except Exception:
+                pass
+
+            # Clear active brush metadata
+            try:
+                rprops.painter_active_brush = ""
+            except Exception:
+                pass
+
+            self.report({'INFO'}, "Selection cleared.")
+            return {'FINISHED'}
+        except Exception as e:
+            self.report({'ERROR'}, f"Failed to clear selection: {e}")
+            return {'CANCELLED'}
+
+
+
 class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
     bl_idname = "crease_painter.apply_base"
     bl_label = "Apply Brush (Base)"
@@ -317,12 +352,9 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
                     except Exception:
                         pass
 
-            # Restore DISPLAY from PAINT_INIT and apply changes
+            # Clear painted selection (restores DISPLAY from PAINT_INIT)
             try:
-                init_attr = BlenderMeshAttribute(mesh_obj, attr_group="PAINT_INIT", create=False)
-                display_attr = BlenderMeshAttribute(mesh_obj, attr_group="DISPLAY", create=True)
-                display_attr.set_data(init_attr.get_data())
-                display_attr.try_display()
+                bpy.ops.crease_painter.clear_selection()
             except Exception:
                 pass
 

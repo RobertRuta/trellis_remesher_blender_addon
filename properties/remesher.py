@@ -129,13 +129,13 @@ class AutoRemesherRemesherProperties(bpy.types.PropertyGroup):
     )
 
     # Painter visibility toggles
-    painter_show_creases: bpy.props.BoolProperty(
+    crease_brushes_enabled: bpy.props.BoolProperty(
         name="Show Creases",
         description="Enable painting/visual tools for creases",
         default=True,
     )
 
-    painter_show_anchors: bpy.props.BoolProperty(
+    anchor_brushes_enabled: bpy.props.BoolProperty(
         name="Show Anchors",
         description="Enable painting/visual tools for anchors",
         default=True,

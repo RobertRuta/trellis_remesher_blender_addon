@@ -33,7 +33,7 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
         crease_definition_box.separator()
         
         ############ Crease Visualisation Box ############
-        self.draw_crease_editor(rprops, thresholds, crease_count, crease_definition_box)
+        self.draw_crease_editor(props, thresholds, crease_count, crease_definition_box)
     
 
     def draw_crease_thresholds(self, rprops, thresholds, crease_count, crease_definiton_box):
@@ -96,7 +96,8 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
             run_auto_detect_row.operator("sketch_remesher.clear_creases", text="Clear", icon='X')
             
             
-    def draw_crease_editor(self, rprops, thresholds, crease_count, ui_parent):
+    def draw_crease_editor(self, props, thresholds, crease_count, ui_parent):
+        rprops = props.remesher
         ###### Vertex Paint Visualisation Box ######
         crease_vis_section = ui_parent.box()
         center_label(crease_vis_section, text="Crease Editor", icon="VPAINT_HLT")
@@ -173,17 +174,17 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
                 toggles_row = painter_box.row(align=True)
                 toggles_row.alignment = 'EXPAND'
                 # Creases toggle
-                op_creases = toggles_row.operator("wm.context_toggle", text="Creases", depress=getattr(rprops, "painter_show_creases", True))
-                op_creases.data_path = "scene.sketch_remesher.remesher.painter_show_creases"
+                op_creases = toggles_row.operator("wm.context_toggle", text="Creases", depress=getattr(rprops, "crease_brushes_enabled", True))
+                op_creases.data_path = "scene.sketch_remesher.remesher.crease_brushes_enabled"
                 # Anchors toggle
-                op_anchors = toggles_row.operator("wm.context_toggle", text="Anchors", depress=getattr(rprops, "painter_show_anchors", True))
-                op_anchors.data_path = "scene.sketch_remesher.remesher.painter_show_anchors"
+                op_anchors = toggles_row.operator("wm.context_toggle", text="Anchors", depress=getattr(rprops, "anchor_brushes_enabled", True))
+                op_anchors.data_path = "scene.sketch_remesher.remesher.anchor_brushes_enabled"
 
-                # Brush grid with 3 columns and n rows
+                # Brush grid controlled by a single EnumProperty painter.active_brush
                 brushes = [
-                    ("crease_painter.delete_brush", "Delete", 'MESH_CIRCLE'),
-                    ("crease_painter.connect_brush", "Connect", 'DRIVER_DISTANCE'),
-                    ("crease_painter.merge_brush", "Merge", 'META_DATA'),
+                    ("DELETE",  "Delete",  'MESH_CIRCLE'),
+                    ("CONNECT", "Connect", 'DRIVER_DISTANCE'),
+                    ("MERGE",   "Merge",   'META_DATA'),
                 ]
                 grid = painter_box.grid_flow(
                     row_major=True,
@@ -192,14 +193,20 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
                     even_rows=True,
                     align=False,
                 )
-                for op_idname, label, icon in brushes:
-                    grid.operator(op_idname, text=label, icon=icon)
+                for enum_value, label, icon in brushes:
+                    # Styled like a toggle using depress based on active_brush
+                    is_on = getattr(props.painter, "active_brush", 'NONE') == enum_value
+                    btn = grid.operator("wm.context_set_enum", text=label, icon=icon, depress=is_on)
+                    btn.data_path = "scene.sketch_remesher.painter.active_brush"
+                    btn.value = enum_value
 
-                # Centered Apply button under grid
-                painter_box.separator()
-                apply_row = painter_box.row()
-                apply_row.alignment = 'CENTER'
-                apply_row.operator("crease_painter.apply", text="Apply", icon='CHECKMARK')
+                # Apply/Clear controls shown only if a brush is active
+                if getattr(props.painter, "active_brush", 'NONE') != 'NONE':
+                    painter_box.separator()
+                    row_ac = painter_box.row(align=True)
+                    row_ac.alignment = 'CENTER'
+                    row_ac.operator("crease_painter.apply", text="Apply", icon='CHECKMARK')
+                    row_ac.operator("crease_painter.clear_selection", text="Clear", icon='X')
             
             edit_box.operator("sketch_remesher.exit_edit_mode", text="Exit", icon='CANCEL')
         
