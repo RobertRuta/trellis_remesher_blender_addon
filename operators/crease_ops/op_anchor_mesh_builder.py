@@ -519,17 +519,26 @@ class SKETCH_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operato
         if nbr_crease_count == 0:
             raise RuntimeError(f"{nbr_crease_count} creased vertices found. Endpoint anchors must have exactly 1 connected creased edge.")
         
-        creased_v_ids = np.asarray(start_nbrs[creased_nbr_mask], dtype=np.int32)
-        connected_crease_candidates = [frozenset([start_v_id, creased_v_id]) for creased_v_id in creased_v_ids]
-        connected_crease_mask = np.asarray([True if creased_v_pair_crease_id_map.get(v_pair) == crease_id else False for v_pair in connected_crease_candidates], dtype=bool)
-
-        connected_crease_idx = np.nonzero(connected_crease_mask)[0]
+        creased_nbr_v_ids = np.asarray(start_nbrs[creased_nbr_mask], dtype=np.int32)
+        connected_crease_candidates = [frozenset([start_v_id, v_id]) for v_id in creased_nbr_v_ids]
         
-        # Verify there is only one connected crease edge
-        if len(connected_crease_idx) > 1 or len(connected_crease_idx) == 0:
-            raise RuntimeError(f"{len(connected_crease_idx)} connected crease edges found. Endpoint anchors must have exactly 1 connected crease edge.")
+        candidate_layer_ids = np.array([creased_v_pair_crease_id_map.get(v_pair, -1) for v_pair in connected_crease_candidates], dtype=np.int8)
+        # TODO: Accummulation should be optional. Add a switch.
+        valid_idx = np.flatnonzero((candidate_layer_ids >= 0) & (candidate_layer_ids <= crease_id))
+        if valid_idx.size == 0:
+            raise RuntimeError("No valid connected creases found. Something is wrong. Endpoint anchors have exactly 1 connected creased edge by definition.")
         
-        connected_crease_v_id = creased_v_ids[connected_crease_idx][0]
+        # Prefer the active layer if available; otherwise the highest layer <= active
+        equal_idx = valid_idx[candidate_layer_ids[valid_idx] == crease_id]
+        if equal_idx.size > 0:
+            connected_crease_choice_idx = int(equal_idx[0])
+        else:
+            connected_crease_choice_idx = int(valid_idx[np.argmax(candidate_layer_ids[valid_idx])])
+        connected_crease_v_id = creased_nbr_v_ids[connected_crease_choice_idx]
+        
+        # Boolean mask marking the chosen connected crease among candidates
+        connected_crease_mask = np.zeros(creased_nbr_v_ids.shape[0], dtype=bool)
+        connected_crease_mask[connected_crease_choice_idx] = True
         
         start_xyz = verts_xyz[start_v_id]
         connected_creased_v_xyz = verts_xyz[connected_crease_v_id]
@@ -541,7 +550,7 @@ class SKETCH_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operato
         # TODO: Improve this.
         # Handle disconnected creases adjacent to endpoint anchor
         if nbr_crease_count > 1:
-            disconnected_creased_v_ids = creased_v_ids[~connected_crease_mask]
+            disconnected_creased_v_ids = creased_nbr_v_ids[~connected_crease_mask]
             if len(disconnected_creased_v_ids) == 0:
                 raise RuntimeError("`disconencted_creased_v_ids` are not expected to be 0. Something is wrong.")
             if len(disconnected_creased_v_ids) == 1:
