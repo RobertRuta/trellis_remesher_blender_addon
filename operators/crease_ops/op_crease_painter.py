@@ -7,6 +7,69 @@ from ...utils import mesh_attr_utils as attr_util
 
 
 
+def _build_adjacency_and_lookup(mesh):
+    nE = len(mesh.edges)
+    edge_verts = np.empty(nE * 2, dtype=np.int32)
+    mesh.edges.foreach_get('vertices', edge_verts)
+    edge_verts = edge_verts.reshape(-1, 2)
+
+    from collections import defaultdict
+    adj = defaultdict(list)
+    edge_lookup = {}
+    for eid, (v0, v1) in enumerate(edge_verts):
+        v0 = int(v0); v1 = int(v1)
+        adj[v0].append(v1)
+        adj[v1].append(v0)
+        edge_lookup[frozenset((v0, v1))] = int(eid)
+    return adj, edge_lookup, edge_verts
+
+
+def _walk_straight_line(adj, edge_lookup, verts_xyz, allowed_vert_mask, e_crease_ids, layer_id,
+                        start_v, initial_dir, cos_threshold=0.9, target_v=None, stop_at_existing=True):
+    visited = {int(start_v)}
+    current = int(start_v)
+    prev_dir = np.asarray(initial_dir, dtype=np.float32)
+    if np.linalg.norm(prev_dir) == 0.0:
+        return False, []
+    prev_dir = prev_dir / np.linalg.norm(prev_dir)
+    path_eids = []
+    # Guard against runaway
+    max_steps = 100000
+    steps = 0
+    while steps < max_steps:
+        steps += 1
+        candidates = [nb for nb in adj[current] if allowed_vert_mask[int(nb)] and int(nb) not in visited]
+        if not candidates:
+            break
+        cand_ids = np.asarray(candidates, dtype=np.int32)
+        vecs = verts_xyz[cand_ids] - verts_xyz[current]
+        norms = np.linalg.norm(vecs, axis=1)
+        valid = norms > 1e-9
+        if not np.any(valid):
+            break
+        vecs = vecs[valid] / norms[valid, None]
+        cand_ids = cand_ids[valid]
+        cos = vecs @ prev_dir
+        k = int(np.argmax(cos))
+        if float(cos[k]) < float(cos_threshold):
+            break
+        nxt = int(cand_ids[k])
+        eid = edge_lookup.get(frozenset((current, nxt)))
+        if eid is None:
+            break
+        if stop_at_existing and e_crease_ids[eid] >= 0 and e_crease_ids[eid] <= layer_id:
+            # Intersected with existing crease
+            break
+        path_eids.append(int(eid))
+        visited.add(nxt)
+        if target_v is not None and int(nxt) == int(target_v):
+            return True, path_eids
+        prev_dir = vecs[k]
+        current = nxt
+    # If no explicit target, consider success if we drew anything
+    return (target_v is None and len(path_eids) > 0), path_eids
+
+
 class SKETCH_REMESHER_OT_Init_Crease_Painter(bpy.types.Operator):
     bl_idname = "crease_painter.init"
     bl_label = "Toggle Painter"
@@ -158,7 +221,7 @@ class SKETCH_REMESHER_OT_Painter_Delete_Brush(SketchRemesherPainterBrushBase):
     bl_label = "Delete Brush"
     brush = "delete"
     target = "both"
-    color = (0.2, 1.0, 0.2, 0.4)
+    color = (1.0, 0.2, 0.2, 0.4)
     strength = 0.5
 
 
@@ -178,7 +241,7 @@ class SKETCH_REMESHER_OT_Painter_Connect_Brush(SketchRemesherPainterBrushBase):
     bl_label = "Connect Brush"
     brush = "connect"
     target = "both"
-    color = (0.2, 0.2, 1.0, 0.4)
+    color = (1.0, 0.5, 0.2, 0.4)
     strength = 0.5
 
 
@@ -256,10 +319,11 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
         # Crease-filtered selection
         corner_layer_ids = attr_util.extract_corner_layer_ids(mesh_obj)
         layer_id = int(getattr(rprops, "edit_layer_id", -1))
-        if layer_id >= 0:
-            corners_in_layer = (corner_layer_ids == np.int32(layer_id))
-        else:
-            corners_in_layer = (corner_layer_ids >= np.int32(0))
+        # if layer_id >= 0:
+        #     corners_in_layer = (corner_layer_ids == np.int32(layer_id))
+        # else:
+        #     corners_in_layer = (corner_layer_ids >= np.int32(0))
+        corners_in_layer = (corner_layer_ids > -1) & (corner_layer_ids <= layer_id)
         selected_creased_corner_mask = selected_corner_mask & corners_in_layer
         return selected_corner_mask, selected_creased_corner_mask
 
@@ -352,6 +416,14 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
             except Exception:
                 pass
 
+            # Resnapshot baseline so next stroke compares against current display (prevents runaway masks)
+            try:
+                display_attr = BlenderMeshAttribute(mesh_obj, attr_group="DISPLAY", create=False)
+                init_attr = BlenderMeshAttribute(mesh_obj, attr_group="PAINT_INIT", create=True)
+                init_attr.set_data(display_attr.get_data())
+            except Exception:
+                pass
+
             self.report({'INFO'}, "Brush applied.")
             return {'FINISHED'}
         except NotImplementedError as nie:
@@ -392,11 +464,57 @@ class SKETCH_REMESHER_OT_Painter_Apply_Merge(SKETCH_REMESHER_OT_Painter_Apply):
 class SKETCH_REMESHER_OT_Painter_Apply_Connect(SKETCH_REMESHER_OT_Painter_Apply):
     bl_idname = "crease_painter.apply_connect"
     bl_label = "Apply Connect Brush"
-    bl_description = "Apply Connect brush effect (not implemented)"
+    bl_description = "Connect two selected anchors with a straight crease within the painted selection"
 
 
     def apply(self, context, mesh_obj, rprops, selected_corner_mask: np.ndarray, selected_creased_corner_mask: np.ndarray):
-        raise NotImplementedError("Connect apply not implemented yet.")
+        mesh = mesh_obj.data
+        layer_id = int(getattr(rprops, "edit_layer_id", -1))
+        if layer_id < 0:
+            raise RuntimeError("Select a crease layer to edit.")
+
+        # Convert corner mask to vertex mask (all painted corners)
+        nL = len(mesh.loops)
+        loop_vert_ids = np.empty(nL, dtype=np.int32)
+        mesh.loops.foreach_get("vertex_index", loop_vert_ids)
+        nV = len(mesh.vertices)
+        vert_mask = np.zeros(nV, dtype=bool)
+        np.maximum.at(vert_mask, loop_vert_ids, selected_corner_mask)
+
+        # Attributes
+        try:
+            anchor_attr = BlenderMeshAttribute(mesh_obj, attr_group="ANCHOR_ID", create=False)
+        except Exception:
+            raise RuntimeError("Build anchors first (ANCHOR_ID missing).")
+        anchor_ids = anchor_attr.get_data()
+
+        crease_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID", create=False)
+        crease_ids = crease_attr.get_data().copy()
+
+        endpoints = np.where((anchor_ids > 0) & vert_mask)[0]
+        if endpoints.size != 2: 
+            raise RuntimeError("Select exactly two endpoint anchors inside the painted region.")
+        a, b = map(int, endpoints)
+
+        # Geometry + adjacency
+        verts_xyz = np.empty(nV * 3, dtype=np.float32)
+        mesh.vertices.foreach_get('co', verts_xyz)
+        verts_xyz = verts_xyz.reshape(-1, 3)
+        adj, edge_lookup, _ = _build_adjacency_and_lookup(mesh)
+
+        # Initial direction guess: from A to B
+        initial_dir = verts_xyz[b] - verts_xyz[a]
+
+        # Walk A->B
+        ok, path_eids = _walk_straight_line(
+            adj, edge_lookup, verts_xyz, vert_mask, crease_ids, layer_id,
+            start_v=a, initial_dir=initial_dir, cos_threshold=0.9, target_v=b, stop_at_existing=True,
+        )
+        if not ok:
+            raise RuntimeError("Failed to connect anchors with a straight path inside selection.")
+        if path_eids:
+            crease_ids[np.array(path_eids, dtype=np.int32)] = np.int8(layer_id)
+            crease_attr.set_data(crease_ids)
 
 
 
@@ -432,24 +550,12 @@ class SKETCH_REMESHER_OT_Painter_Apply_Extend(SKETCH_REMESHER_OT_Painter_Apply):
         if endpoint_verts.size == 0:
             return
 
-        # Get mesh data
-        nE = len(mesh.edges)
-        edge_verts = np.empty(nE * 2, dtype=np.int32)
-        mesh.edges.foreach_get('vertices', edge_verts)
-        edge_verts = edge_verts.reshape(-1, 2)
-
         verts_xyz = np.empty(nV * 3, dtype=np.float32)
         mesh.vertices.foreach_get('co', verts_xyz)
         verts_xyz = verts_xyz.reshape(-1, 3)
 
-        # Build adjacency and edge lookup
-        from collections import defaultdict
-        adj = defaultdict(list)
-        edge_lookup = {}
-        for eid, (v0, v1) in enumerate(edge_verts):
-            adj[v0].append(v1)
-            adj[v1].append(v0)
-            edge_lookup[frozenset((v0, v1))] = eid
+        # Build adjacency and lookup
+        adj, edge_lookup, _ = _build_adjacency_and_lookup(mesh)
 
         # Get crease data
         crease_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID", create=False)
@@ -472,42 +578,14 @@ class SKETCH_REMESHER_OT_Painter_Apply_Extend(SKETCH_REMESHER_OT_Painter_Apply):
             incoming_dir = verts_xyz[endpoint] - verts_xyz[creased_neighbor]
             incoming_dir = incoming_dir / np.linalg.norm(incoming_dir)
 
-            # Walk straight from endpoint
-            current = endpoint
-            visited = {endpoint, creased_neighbor}
-            
-            while True:
-                # Find candidates in masked region
-                candidates = [nb for nb in adj[current] 
-                            if vert_mask[nb] and nb not in visited]
-                if not candidates:
-                    break
-
-                # Find most aligned candidate
-                best_nb = None
-                best_cos = -1
-                for nb in candidates:
-                    direction = verts_xyz[nb] - verts_xyz[current]
-                    direction = direction / np.linalg.norm(direction)
-                    cos = np.dot(incoming_dir, direction)
-                    if cos > best_cos:
-                        best_cos = cos
-                        best_nb = nb
-
-                if best_cos < cos_threshold:
-                    break
-
-                # Check if edge exists and isn't already creased
-                eid = edge_lookup.get(frozenset((current, best_nb)))
-                if eid is None or crease_ids[eid] >= 0:
-                    break
-
-                # Add crease and continue
-                crease_ids[eid] = layer_id
-                visited.add(best_nb)
-                current = best_nb
-                incoming_dir = (verts_xyz[current] - verts_xyz[list(visited)[-2]]) 
-                incoming_dir = incoming_dir / np.linalg.norm(incoming_dir)
+            # Walk straight using helper
+            ok, path_eids = _walk_straight_line(
+                adj, edge_lookup, verts_xyz, vert_mask, crease_ids, layer_id,
+                start_v=int(endpoint), initial_dir=incoming_dir, cos_threshold=cos_threshold,
+                target_v=None, stop_at_existing=True,
+            )
+            if ok and path_eids:
+                crease_ids[np.array(path_eids, dtype=np.int32)] = np.int8(layer_id)
 
         crease_attr.set_data(crease_ids)
 
