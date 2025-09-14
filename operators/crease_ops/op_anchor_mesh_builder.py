@@ -10,33 +10,7 @@ from ...utils.bl_mesh_attribute import BlenderMeshAttribute
 from ...utils import props_accessor as p
 from ...utils.mesh_attr_utils import get_corner_vals_from_vertex_vals
 from trellis_remesher_blender_addon.utils.bl_attributes_manager import get_manager
-
-
-
-def _build_vertex_neighbours(crease_edges, verts_xyz, num_vertices):
-    # Make undirected arcs
-    a = crease_edges[:, 0].astype(np.int32, copy=False)
-    b = crease_edges[:, 1].astype(np.int32, copy=False)
-    origins    = np.concatenate([a, b], axis=0)
-    neighbours = np.concatenate([b, a], axis=0)
-
-    # Sort arcs by source to get CSR slices
-    order = np.argsort(origins, kind='stable')
-    origins    = origins[order]
-    neighbours = neighbours[order]
-
-    # Degrees and offsets
-    degrees = np.bincount(origins, minlength=num_vertices).astype(np.int32, copy=False)
-    offsets = np.zeros(num_vertices + 1, dtype=np.int32)
-    np.cumsum(degrees, out=offsets[1:])
-    
-    return neighbours, offsets, degrees
-
-
-        
-def _get_neighbours(vert_id: int, nbrs, offsets) -> np.ndarray:
-    i0, i1 = offsets[vert_id], offsets[vert_id+1]
-    return nbrs[i0:i1]
+from ..utils import build_vertex_neighbours, get_neighbours, build_anchor_adjacency
 
 
 
@@ -98,7 +72,7 @@ class SKETCH_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
                 return {'FINISHED'}
             
             # Build vertex adjacency structure
-            neighbours, offsets, degrees = _build_vertex_neighbours(creased_vert_pairs, verts_xyz, nV)
+            neighbours, offsets, degrees = build_vertex_neighbours(creased_vert_pairs, nV)
             
             # Find crease anchors from vertex adjacency structure
             anchor_ids = self._find_and_build_anchors(neighbours, offsets, degrees, verts_xyz, self.anchor_angle_threshold, 0)
@@ -151,6 +125,11 @@ class SKETCH_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
 
             anchor_color_attr.set_data(color_data)
             anchor_color_attr.try_display(color_mask)
+            
+            try:
+                bpy.ops.sketch_remesher.build_polyrails_from_anchors()
+            except Exception as e:
+                self.report({'WARNING'}, "Failed to build polyrails from anchors.")
 
             return {"FINISHED"}
 
@@ -210,7 +189,7 @@ class SKETCH_REMESHER_OT_Build_Anchor_Network(bpy.types.Operator):
         off[0] = 0
         np.cumsum(counts, out=off[1:])
 
-        # Initialize outputs
+        # Initialise outputs
         anchor_ids = np.zeros(V, dtype=np.int8)
         max_degree = counts.max() if counts.size else 0
         deg_anchor_mask = np.zeros((max_degree+1, V), dtype=bool) # TODO: This should probably be converted to a dictionary
@@ -301,7 +280,7 @@ class SKETCH_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
                 return {'FINISHED'}
             
             # Build vertex adjacency structure for creased edges
-            neighbours, offsets, degrees = _build_vertex_neighbours(creased_vert_pairs, None, nV)
+            neighbours, offsets, degrees = build_vertex_neighbours(creased_vert_pairs, nV)
             
             # Build topology mesh data directly
             new_verts, new_edges, new_faces = self._build_anchor_topology(
@@ -326,35 +305,14 @@ class SKETCH_REMESHER_OT_Build_Topology_From_Anchors(bpy.types.Operator):
     def _build_anchor_topology(self, anchored_vert_mask, neighbours, offsets, verts_xyz):
         """ Build clean topology shell from anchors and vertex adjacency information. """
         # Get anchor indices and create mapping
-        anchored_vert_ids = np.where(anchored_vert_mask)[0]
+        anchored_vert_ids = np.flatnonzero(anchored_vert_mask)
         vid_to_anchor_idx = {vid: new_idx for new_idx, vid in enumerate(anchored_vert_ids)}
         
         # Create vertices (anchor positions only)
         new_verts = [verts_xyz[vid].tolist() for vid in anchored_vert_ids]
         
         # Build anchor adjacency efficiently
-        anchor_vid_adjacency = {vid: set() for vid in anchored_vert_ids}
-        
-        # For each anchor, traverse crease network to find connected anchors
-        for start_anchor_vid in anchored_vert_ids:
-            visited = set([start_anchor_vid])
-            queue = [start_anchor_vid]
-            
-            while queue:
-                current_vid = queue.pop(0)
-                neighbour_vids = _get_neighbours(current_vid, neighbours, offsets)
-                
-                for neighbour_vid in neighbour_vids:
-                    if neighbour_vid in visited:
-                        continue
-                    visited.add(neighbour_vid)
-                    # Vids are vert ids which index the vert mask
-                    if anchored_vert_mask[neighbour_vid]:
-                        # Found connected anchor
-                        anchor_vid_adjacency[start_anchor_vid].add(neighbour_vid)
-                    else:
-                        # Continue traversing through non-anchor vertex
-                        queue.append(neighbour_vid)
+        anchor_vid_adjacency = build_anchor_adjacency(anchored_vert_mask, neighbours, offsets)
         
         # Build edges from adjacency
         new_edges = []
@@ -476,7 +434,7 @@ class SKETCH_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operato
             endpoint_anchor_mask = anchor_ids == 1
             endpoint_anchor_ids = np.where(endpoint_anchor_mask)[0]
 
-            neighbours, offsets, degrees = _build_vertex_neighbours(e_v_pair_ids, verts_xyz, len(mesh.vertices))
+            neighbours, offsets, degrees = build_vertex_neighbours(e_v_pair_ids, len(mesh.vertices))
 
             paths = [self._trace_to_crease(v_id, vert_crease_ids, creased_v_pair_crease_id_map, neighbours, offsets, degrees, verts_xyz, rprops.crease_layers_index) for v_id in endpoint_anchor_ids]
             
@@ -511,7 +469,7 @@ class SKETCH_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operato
             path (list[int]): vertex ids visited
             hit_vert (int or None): vertex id of crease hit, or None if not found
         """
-        start_nbrs = _get_neighbours(start_v_id, neighbours, offsets)
+        start_nbrs = get_neighbours(start_v_id, neighbours, offsets)
         
         # Mask: which neighbours are creased
         creased_nbr_mask = (vert_crease_ids[start_nbrs] <= crease_id) & (vert_crease_ids[start_nbrs] >= 0)
@@ -574,7 +532,7 @@ class SKETCH_REMESHER_OT_Project_Creases_From_Anchor_Endpoints(bpy.types.Operato
         itt = 0        
         while vert_crease_ids[current_vert_id] == -1 or itt == 0:
             itt += 1
-            neighbour_ids  = _get_neighbours(current_vert_id, neighbours, offsets)
+            neighbour_ids  = get_neighbours(current_vert_id, neighbours, offsets)
             neighbours_xyz = verts_xyz[neighbour_ids]
             neighbour_dirs = neighbours_xyz - current_vert_xyz
             neighbour_dirs = neighbour_dirs / np.linalg.norm(neighbour_dirs, axis=1, keepdims=True) # Normalise to unit vector directions
