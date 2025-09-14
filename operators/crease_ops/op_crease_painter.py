@@ -4,6 +4,7 @@ import numpy as np
 from ...utils import props_accessor as p
 from ...utils.bl_mesh_attribute import BlenderMeshAttribute
 from ...utils import mesh_attr_utils as attr_util
+from ..utils import build_vertex_neighbours, get_neighbours
 
 
 
@@ -231,7 +232,7 @@ class SKETCH_REMESHER_OT_Painter_Merge_Brush(SketchRemesherPainterBrushBase):
     bl_label = "Merge Brush"
     brush = "merge"
     target = "both"
-    color = (0.2, 0.2, 1.0, 0.4)
+    color = (1.0, 0.2, 1.0, 0.4)
     strength = 0.5
 
 
@@ -241,7 +242,7 @@ class SKETCH_REMESHER_OT_Painter_Connect_Brush(SketchRemesherPainterBrushBase):
     bl_label = "Connect Brush"
     brush = "connect"
     target = "both"
-    color = (1.0, 0.5, 0.2, 0.4)
+    color = (0.0, 0.0, 0.0, 0.4)
     strength = 0.5
 
 
@@ -252,6 +253,16 @@ class SKETCH_REMESHER_OT_Painter_Extend_Brush(SketchRemesherPainterBrushBase):
     brush = "extend"
     target = "crease"
     color = (1.0, 0.6, 0.0, 0.5)
+    strength = 0.6
+
+
+
+class SKETCH_REMESHER_OT_Painter_Move_Brush(SketchRemesherPainterBrushBase):
+    bl_idname = "crease_painter.move_brush"
+    bl_label = "Move Brush"
+    brush = "move"
+    target = "crease"
+    color = (0.2, 1.0, 0.2, 0.5)
     strength = 0.6
 
 
@@ -453,11 +464,95 @@ class SKETCH_REMESHER_OT_Painter_Apply_Delete(SKETCH_REMESHER_OT_Painter_Apply):
 class SKETCH_REMESHER_OT_Painter_Apply_Merge(SKETCH_REMESHER_OT_Painter_Apply):
     bl_idname = "crease_painter.apply_merge"
     bl_label = "Apply Merge Brush"
-    bl_description = "Apply Merge brush effect (not implemented)"
+    bl_description = "Merge creases in the painted region into the single longest crease on the active layer"
 
 
     def apply(self, context, mesh_obj, rprops, selected_corner_mask: np.ndarray, selected_creased_corner_mask: np.ndarray):
-        raise NotImplementedError("Merge apply not implemented yet.")
+        mesh = mesh_obj.data
+        layer_id = int(getattr(rprops, "edit_layer_id", -1))
+        if layer_id < 0:
+            raise RuntimeError("Select a crease layer to edit.")
+
+        # Build vertex-based painted region + loop-based edge selection (robust union)
+        nL = len(mesh.loops)
+        loop_vert_ids = np.empty(nL, dtype=np.int32)
+        mesh.loops.foreach_get("vertex_index", loop_vert_ids)
+        nV = len(mesh.vertices)
+        v_selected_mask = np.zeros(nV, dtype=bool)
+        v_selected_crease_mask = np.zeros(nV, dtype=bool)
+        np.maximum.at(v_selected_mask, loop_vert_ids, selected_corner_mask)
+        np.maximum.at(v_selected_crease_mask, loop_vert_ids, selected_creased_corner_mask)
+        
+        # Consider only edges that are creased on the active layer
+        crease_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID", create=False)        
+        crease_ids = crease_attr.get_data()
+        
+        nE = len(mesh.edges)
+        e_vert_pairs = np.empty(nE * 2, dtype=np.int32)
+        mesh.edges.foreach_get('vertices', e_vert_pairs)
+        e_vert_pairs = e_vert_pairs.reshape(-1, 2)
+        e_selected_crease_mask = np.logical_or(
+            v_selected_crease_mask[e_vert_pairs[:, 0]],
+            v_selected_crease_mask[e_vert_pairs[:, 1]],
+        )
+        selected_creased_vert_pairs = e_vert_pairs[e_selected_crease_mask]
+        
+        # Iterate over connected vertices in the selected region
+        neighhbour, offsets, _ = build_vertex_neighbours(selected_creased_vert_pairs, nV)
+        
+        v_polyrail_ids = BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_ID", create=False).get_data()        
+        
+        # First find target polyrail ID to merge into
+        selected_polyrail_ids = v_polyrail_ids[v_selected_crease_mask]
+        most_common_polyrail = np.bincount(selected_polyrail_ids[selected_polyrail_ids >= 0]).argmax()
+        if most_common_polyrail < 0:
+            self.report({'ERROR'}, "Something went wrong. Most common polyrail ID is invalid.")
+            return {'CANCELLED'}
+        
+        # Find all vertices within merge distance from the target polyrail
+        v_merge_mask = self.get_vertices_within_merge_distance(most_common_polyrail, v_polyrail_ids, neighhbour, offsets, merge_distance=4)
+        
+        # Set all creased marked for merging to -1 (uncreased)
+        e_merge_mask = np.logical_or(
+            v_merge_mask[e_vert_pairs[:, 0]],
+            v_merge_mask[e_vert_pairs[:, 1]],
+        )
+        
+        crease_ids[e_merge_mask] = -1
+        crease_attr.set_data(crease_ids)
+        
+    
+    def get_vertices_within_merge_distance(
+        self,
+        target_polyrail_id: int,
+        v_polyrail_ids: np.ndarray,
+        neighbours,
+        offsets,
+        merge_distance: int,
+    ):
+        """
+        Return mask of vertices within merge_distance (in edge hops)
+        from the target polyrail.
+        """
+        nV = len(v_polyrail_ids)
+        visited = -np.ones(nV, dtype=int)
+
+        merge_targets = np.flatnonzero(v_polyrail_ids == target_polyrail_id)
+        visited[merge_targets] = 0
+
+        queue = list(merge_targets)
+
+        while queue:
+            v = queue.pop(0)
+            d = visited[v]
+            if d >= merge_distance:
+                continue
+            for neigh in neighbours[offsets[v] : offsets[v + 1]]:
+                if visited[neigh] == -1:
+                    visited[neigh] = d + 1
+                    queue.append(neigh)
+
+        return visited > 0
 
 
 
@@ -493,7 +588,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Connect(SKETCH_REMESHER_OT_Painter_Apply)
 
         endpoints = np.where((anchor_ids > 0) & vert_mask)[0]
         if endpoints.size != 2: 
-            raise RuntimeError("Select exactly two endpoint anchors inside the painted region.")
+            raise RuntimeError( "Select exactly two endpoint anchors inside the painted region.")
         a, b = map(int, endpoints)
 
         # Geometry + adjacency
@@ -591,6 +686,42 @@ class SKETCH_REMESHER_OT_Painter_Apply_Extend(SKETCH_REMESHER_OT_Painter_Apply):
 
             
             
+class SKETCH_REMESHER_OT_Painter_Apply_Move(SKETCH_REMESHER_OT_Painter_Apply):
+    bl_idname = "crease_painter.apply_move"
+    bl_label = "Apply Move Brush"
+    bl_description = "Move selected creases from the active layer to the next layer"
+
+
+    def apply(self, context, mesh_obj, rprops, selected_corner_mask: np.ndarray, selected_creased_corner_mask: np.ndarray):
+        mesh = mesh_obj.data
+        layer_id = int(getattr(rprops, "edit_layer_id", -1))
+        if layer_id < 0:
+            raise RuntimeError("Select a crease layer to edit.")
+
+        # Map selected corners to edges
+        nL = len(mesh.loops)
+        loop_edge_ids = np.empty(nL, dtype=np.int32)
+        mesh.loops.foreach_get("edge_index", loop_edge_ids)
+        nedges = len(mesh.edges)
+        edge_sel = np.zeros(nedges, dtype=bool)
+        np.maximum.at(edge_sel, loop_edge_ids, selected_creased_corner_mask)
+
+        # Move only edges belonging to the active layer
+        crease_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID", create=False)
+        edge_ids = crease_attr.get_data().astype(np.int8, copy=True)
+        layer_mask = (edge_ids == np.int8(layer_id))
+        combined_mask = edge_sel & layer_mask
+
+        if not np.any(combined_mask):
+            return
+
+        # Move to the next layer (layer_id + 1)
+        next_layer = np.int8(layer_id - 1)
+        edge_ids[combined_mask] = next_layer
+        crease_attr.set_data(edge_ids)
+
+
+
 class SKETCH_REMESHER_OT_Painter_Apply_Dispatch(bpy.types.Operator):
     bl_idname = "crease_painter.apply"
     bl_label = "Apply Brush"
@@ -609,6 +740,8 @@ class SKETCH_REMESHER_OT_Painter_Apply_Dispatch(bpy.types.Operator):
                     "delete": 'DELETE',
                     "merge": 'MERGE',
                     "connect": 'CONNECT',
+                    "extend": 'EXTEND',
+                    "move": 'MOVE',
                 }.get(legacy, 'NONE')
 
             mapping = {
@@ -616,6 +749,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Dispatch(bpy.types.Operator):
                 'MERGE': bpy.ops.crease_painter.apply_merge,
                 'CONNECT': bpy.ops.crease_painter.apply_connect,
                 'EXTEND': bpy.ops.crease_painter.apply_extend,
+                'MOVE': bpy.ops.crease_painter.apply_move,
             }
             op = mapping.get(active_enum)
             if op is None:

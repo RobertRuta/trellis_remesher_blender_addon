@@ -186,6 +186,7 @@ class VIEW3D_PT_Sketch_Remesher_Main(bpy.types.Panel):
                     ("CONNECT", "Connect", 'DRIVER_DISTANCE'),
                     ("MERGE",   "Merge",   'META_DATA'),
                     ("EXTEND",  "Extend",  'TRACKING_FORWARDS'),
+                    ("MOVE",    "Move",    'TRIA_RIGHT'),
                 ]
                 grid = painter_box.grid_flow(
                     row_major=True,

@@ -32,6 +32,9 @@ class AutoRemesherPainterProperties(bpy.types.PropertyGroup):
             if v == 'EXTEND':
                 bpy.ops.crease_painter.extend_brush()
                 return
+            if v == 'MOVE':
+                bpy.ops.crease_painter.move_brush()
+                return
         except Exception:
             pass
 
@@ -44,6 +47,7 @@ class AutoRemesherPainterProperties(bpy.types.PropertyGroup):
             ('CONNECT', 'Connect', 'Connect brush'),
             ('MERGE',   'Merge',   'Merge brush'),
             ('EXTEND',  'Extend',  'Extend crease in straight line within selection'),
+            ('MOVE',    'Move',    'Move selected creases from active layer to next layer'),
         ],
         default='NONE',
         update=_on_active_brush_changed,
