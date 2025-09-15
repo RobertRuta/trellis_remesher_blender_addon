@@ -328,7 +328,7 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
             # Compute selection masks from DISPLAY vs baseline
             selected_corner_mask, selected_creased_corner_mask = self._compute_selection_masks(mesh_obj, rprops)
 
-            # Delegate to derived operator implementation (ensure safe mode for writes)
+            # Appply brush specific effect
             prev_mode = getattr(mesh_obj, "mode", 'OBJECT')
             if prev_mode != 'OBJECT':
                 try:
@@ -338,26 +338,25 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
             try:
                 self.apply(context, mesh_obj, rprops, selected_corner_mask, selected_creased_corner_mask)
             finally:
-                # Restore previous mode for user workflow
                 if prev_mode != 'OBJECT':
                     try:
                         bpy.ops.object.mode_set(mode=prev_mode)
                     except Exception:
                         pass
 
-            # Clear painted selection (restores DISPLAY from PAINT_INIT)
+            # Clear paint stroke after apply
             try:
                 bpy.ops.crease_painter.clear_selection()
             except Exception:
                 pass
 
-            # Refresh crease visualization to reflect changes
+            # Refresh crease visualisation to reflect changes
             try:
                     bpy.ops.sketch_remesher.visualise_creases()
             except Exception:
                 pass
 
-            # Resnapshot baseline so next stroke compares against current display (prevents runaway masks)
+            # Resnapshot baseline so next stroke compares against current display
             try:
                 display_attr = BlenderMeshAttribute(mesh_obj, attr_group="DISPLAY", create=False)
                 init_attr = BlenderMeshAttribute(mesh_obj, attr_group="PAINT_INIT", create=True)
@@ -367,9 +366,7 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
 
             self.report({'INFO'}, "Brush applied.")
             return {'FINISHED'}
-        except NotImplementedError as nie:
-            self.report({'ERROR'}, str(nie))
-            return {'CANCELLED'}
+
         except Exception as e:
             self.report({'ERROR'}, f"Failed to apply brush: {e}")
             return {'CANCELLED'}
@@ -403,7 +400,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Merge(SKETCH_REMESHER_OT_Painter_Apply):
         if layer_id < 0:
             raise RuntimeError("Select a crease layer to edit.")
 
-        # Build vertex-based painted region + loop-based edge selection (robust union)
+        # Convert to selected corner masks to vertex masks
         nL = len(mesh.loops)
         loop_vert_ids = np.empty(nL, dtype=np.int32)
         mesh.loops.foreach_get("vertex_index", loop_vert_ids)
@@ -413,7 +410,6 @@ class SKETCH_REMESHER_OT_Painter_Apply_Merge(SKETCH_REMESHER_OT_Painter_Apply):
         np.maximum.at(v_selected_mask, loop_vert_ids, selected_corner_mask)
         np.maximum.at(v_selected_crease_mask, loop_vert_ids, selected_creased_corner_mask)
         
-        # Consider only edges that are creased on the active layer
         crease_attr = BlenderMeshAttribute(mesh_obj, attr_group="CREASE_ID", create=False)        
         crease_ids = crease_attr.get_data()
         
@@ -430,6 +426,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Merge(SKETCH_REMESHER_OT_Painter_Apply):
         # Iterate over connected vertices in the selected region
         neighhbour, offsets, _ = build_vertex_neighbours(selected_creased_vert_pairs, nV)
         
+        # Grab polyrai data
         v_polyrail_ids = BlenderMeshAttribute(mesh_obj, attr_group="POLYRAIL_ID", create=False).get_data()        
         
         # First find target polyrail ID to merge into
@@ -460,10 +457,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Merge(SKETCH_REMESHER_OT_Painter_Apply):
         offsets,
         merge_distance: int,
     ):
-        """
-        Return mask of vertices within merge_distance (in edge hops)
-        from the target polyrail.
-        """
+        """Return mask of vertices within merge_distance edge steps from the target polyrail."""
         nV = len(v_polyrail_ids)
         visited = -np.ones(nV, dtype=int)
 
@@ -521,16 +515,14 @@ class SKETCH_REMESHER_OT_Painter_Apply_Connect(SKETCH_REMESHER_OT_Painter_Apply)
             raise RuntimeError( "Select exactly two endpoint anchors inside the painted region.")
         a, b = map(int, endpoints)  
 
-        # Geometry + adjacency
         verts_xyz = np.empty(nV * 3, dtype=np.float32)
         mesh.vertices.foreach_get('co', verts_xyz)
         verts_xyz = verts_xyz.reshape(-1, 3)
         adj, edge_lookup, _ = _build_adjacency_and_lookup(mesh)
 
-        # Initial direction guess: from A to B
         initial_dir = verts_xyz[b] - verts_xyz[a]
 
-        # Walk A->B
+        # Walk between anchors, and try to connect with a straight line
         ok, path_eids = _walk_straight_line(
             adj, edge_lookup, verts_xyz, vert_mask, crease_ids, layer_id,
             start_v=a, initial_dir=initial_dir, cos_threshold=0.9, target_v=b, stop_at_existing=True,
@@ -550,6 +542,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Extend(SKETCH_REMESHER_OT_Painter_Apply):
 
 
     def apply(self, context, mesh_obj, rprops, selected_corner_mask: np.ndarray, selected_creased_corner_mask: np.ndarray):
+        """Extend the crease line in a straight line from endpoint anchors without exiting selected region"""
         mesh = mesh_obj.data
         layer_id = int(getattr(rprops, "edit_layer_id", -1))
         if layer_id < 0:
@@ -623,6 +616,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Move(SKETCH_REMESHER_OT_Painter_Apply):
 
 
     def apply(self, context, mesh_obj, rprops, selected_corner_mask: np.ndarray, selected_creased_corner_mask: np.ndarray):
+        """Move selected creases from the active layer to a lower layer (layer_id - 1)"""
         mesh = mesh_obj.data
         layer_id = int(getattr(rprops, "edit_layer_id", -1))
         if layer_id < 0:
@@ -686,7 +680,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Dispatch(bpy.types.Operator):
                 self.report({'WARNING'}, f"No apply operator for brush '{active_enum}'.")
                 return {'CANCELLED'}
             result = op()
-            # bpy.ops returns a set-like result; forward FINISHED/CANCELLED
+
             return result if isinstance(result, set) else {'FINISHED'}
         except Exception as e:
             self.report({'ERROR'}, f"Failed to apply brush: {e}")
