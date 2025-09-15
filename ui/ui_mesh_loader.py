@@ -4,7 +4,7 @@ import bpy
 class VIEW3D_PT_Sketch_Remesher_Loader(bpy.types.Panel):
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Auto Remesher"
+    bl_category = "Sketch Remesher"
     bl_label = "Load Mesh"
 
     def draw(self, context):

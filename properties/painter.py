@@ -2,7 +2,7 @@ import bpy
 
 
 
-class AutoRemesherPainterProperties(bpy.types.PropertyGroup):
+class SketchRemesherPainterProperties(bpy.types.PropertyGroup):
     
     current_state: bpy.props.EnumProperty(
         name="Crease Painter State",

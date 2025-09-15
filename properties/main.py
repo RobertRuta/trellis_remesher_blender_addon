@@ -1,16 +1,16 @@
 import bpy
-from .server import AutoRemesherServerProperties
-from .generator import AutoRemesherGeneratorProperties
-from .remesher import AutoRemesherRemesherProperties
-from .painter import AutoRemesherPainterProperties
-from .inspector import AutoRemesherInspectorProperties
+from .server import SketchRemesherServerProperties
+from .generator import SketchRemesherGeneratorProperties
+from .remesher import SketchRemesherRemesherProperties
+from .painter import SketchRemesherPainterProperties
+from .inspector import SketchRemesherInspectorProperties
 
 
-class AutoRemesherProperties(bpy.types.PropertyGroup):
+class SketchRemesherProperties(bpy.types.PropertyGroup):
     __blender_context_target__ = ("Scene", "sketch_remesher")
 
-    server: bpy.props.PointerProperty(type=AutoRemesherServerProperties)
-    generator: bpy.props.PointerProperty(type=AutoRemesherGeneratorProperties)
-    remesher: bpy.props.PointerProperty(type=AutoRemesherRemesherProperties)
-    painter: bpy.props.PointerProperty(type=AutoRemesherPainterProperties)
-    inspector: bpy.props.PointerProperty(type=AutoRemesherInspectorProperties)
+    server: bpy.props.PointerProperty(type=SketchRemesherServerProperties)
+    generator: bpy.props.PointerProperty(type=SketchRemesherGeneratorProperties)
+    remesher: bpy.props.PointerProperty(type=SketchRemesherRemesherProperties)
+    painter: bpy.props.PointerProperty(type=SketchRemesherPainterProperties)
+    inspector: bpy.props.PointerProperty(type=SketchRemesherInspectorProperties)

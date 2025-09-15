@@ -1,4 +1,4 @@
-from ..properties.thresholds import AutoRemesherLayerItem
+from ..properties.thresholds import SketchRemesherLayerItem
 
 def get_props(context):
     return context.scene.sketch_remesher
@@ -31,7 +31,7 @@ def get_thresholds(context):
 def get_crease_layers(context):
     rprops = get_rprops(context)
     crease_layers = rprops.crease_layers
-    if len(crease_layers) < 1 or crease_layers is None or not all([isinstance(crs, AutoRemesherLayerItem) for crs in crease_layers]):
+    if len(crease_layers) < 1 or crease_layers is None or not all([isinstance(crs, SketchRemesherLayerItem) for crs in crease_layers]):
         raise ValueError("\'crease_layers\' property is not set or broken.")
     
     return crease_layers

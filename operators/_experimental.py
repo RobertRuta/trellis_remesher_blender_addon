@@ -281,7 +281,6 @@ class SKETCH_REMESHER_OT_generate_topology_from_attribute_anchored(bpy.types.Ope
         targets = np.linspace(0.0, T, num=N, endpoint=False, dtype=np.float32)
         return self._sample_along_polyline(ring, targets)
 
-    # ---------------------------- execute ----------------------------
 
     def execute(self, context):
         try:
@@ -300,7 +299,7 @@ class SKETCH_REMESHER_OT_generate_topology_from_attribute_anchored(bpy.types.Ope
                 if was_edit: bpy.ops.object.mode_set(mode='EDIT')
                 return {'CANCELLED'}
 
-            # --- Read CORNER colors for mask/anchors ---
+
             base_color_attr = BlenderMeshAttribute(mesh_obj, self.mask_color_attr_name)
             if base_color_attr is None:
                 self.report({'ERROR'}, f"Attribute '{self.mask_color_attr_name}' not found or not CORNER.")
@@ -314,7 +313,6 @@ class SKETCH_REMESHER_OT_generate_topology_from_attribute_anchored(bpy.types.Ope
                 if was_edit: bpy.ops.object.mode_set(mode='EDIT')
                 return {'CANCELLED'}
 
-            # --- Corner masks ---
             base_fcorn_mask   = sum(base_color_attr.get_data()) < 4
             anchor_fcorn_mask = sum(anchor_color_attr.get_data()) < 4
             
@@ -330,17 +328,6 @@ class SKETCH_REMESHER_OT_generate_topology_from_attribute_anchored(bpy.types.Ope
             is_vert_crease[crease_vert_ids] = True
             is_vert_anchor[anchor_vert_ids] = True
             
-            # is_vert_crease[fcorn_vert_ids[base_fcorn_mask]] = True
-
-            # is_vert_anchor = np.zeros(num_verts, dtype=bool)
-            # if anchor_fcorn_mask.any():
-            #     is_vert_anchor[fcorn_vert_ids[anchor_fcorn_mask]] = True
-
-            # marked_vertex_indices = np.flatnonzero(is_vert_crease)
-            # if marked_vertex_indices.size == 0:
-            #     self.report({'WARNING'}, "No marked crease vertices found.")
-            #     if was_edit: bpy.ops.object.mode_set(mode='EDIT')
-            #     return {'CANCELLED'}
 
             # --- geometry arrays ---
             vert_coords = np.empty(num_verts * 3, dtype=np.float32)

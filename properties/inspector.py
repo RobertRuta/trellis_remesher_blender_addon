@@ -2,7 +2,7 @@
 import bpy
 
 
-class AutoRemesherInspectorProperties(bpy.types.PropertyGroup):
+class SketchRemesherInspectorProperties(bpy.types.PropertyGroup):
     """UI/state for the Attribute Inspector panel."""
     __blender_context_target__ = ("WindowManager", "inspector")
     

@@ -5,7 +5,7 @@ def update_api(self, context):
     self.api_url = f"http://{self.server_host}:{self.server_port}"
 
 
-class AutoRemesherServerProperties(bpy.types.PropertyGroup):
+class SketchRemesherServerProperties(bpy.types.PropertyGroup):
     """Connection/server related settings."""
 
     server_host: bpy.props.StringProperty(

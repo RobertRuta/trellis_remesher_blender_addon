@@ -1,8 +1,8 @@
 import bpy
-from .thresholds import AutoRemesherThresholdItem, AutoRemesherLayerItem
+from .thresholds import SketchRemesherThresholdItem, SketchRemesherLayerItem
 
 
-class AutoRemesherRemesherProperties(bpy.types.PropertyGroup):
+class SketchRemesherRemesherProperties(bpy.types.PropertyGroup):
     """Remesher target selection and detection settings."""
 
     mesh: bpy.props.PointerProperty(
@@ -46,11 +46,11 @@ class AutoRemesherRemesherProperties(bpy.types.PropertyGroup):
             pass
         
     # Dynamic threshold list
-    single_threshold: bpy.props.PointerProperty(type=AutoRemesherThresholdItem)
-    multi_thresholds: bpy.props.CollectionProperty(type=AutoRemesherThresholdItem)
+    single_threshold: bpy.props.PointerProperty(type=SketchRemesherThresholdItem)
+    multi_thresholds: bpy.props.CollectionProperty(type=SketchRemesherThresholdItem)
     thresholds_index: bpy.props.IntProperty(name="Active Threshold", default=0)
     num_thresholds : bpy.props.IntProperty(name="Threshold Count", default=0)
-    crease_layers   : bpy.props.CollectionProperty(type=AutoRemesherLayerItem)
+    crease_layers   : bpy.props.CollectionProperty(type=SketchRemesherLayerItem)
     crease_layers_index   : bpy.props.IntProperty(name="Active Layer", default=0)
     num_crease_layers : bpy.props.IntProperty(name="Crease Layer Count", default=0)
 
@@ -204,7 +204,7 @@ class AutoRemesherRemesherProperties(bpy.types.PropertyGroup):
         self.num_crease_layers += 1
         return crease_layer
     
-    def add_crease_layer_from_threshold(self, threshold: AutoRemesherThresholdItem, is_active: bool = True, set_layer_id: bool = True):
+    def add_crease_layer_from_threshold(self, threshold: SketchRemesherThresholdItem, is_active: bool = True, set_layer_id: bool = True):
         crease_layer = self.crease_layers.add()
         if set_layer_id:
             crease_layer.layer_id = threshold.layer_id

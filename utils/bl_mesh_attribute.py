@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .validators import ensure_obj_valid_mesh
-from .bl_attribute_groups import AutoRemesherAttrGroups
+from .bl_attribute_groups import SketchRemesherAttrGroups
 
 
 
@@ -110,10 +110,10 @@ class BlenderMeshAttribute:
 
         # Case 1: Construct from attribute group name via manager
         if attr_group is not None:           
-            if not hasattr(AutoRemesherAttrGroups, attr_group):
+            if not hasattr(SketchRemesherAttrGroups, attr_group):
                 raise ValueError(f"Unknown attribute group {attr_group!r}. ")
             
-            group_spec = getattr(AutoRemesherAttrGroups, attr_group)
+            group_spec = getattr(SketchRemesherAttrGroups, attr_group)
             
             # Try retrieve from manager
             manager = get_manager(mesh_obj)

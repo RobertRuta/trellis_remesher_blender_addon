@@ -4,11 +4,11 @@ from typing import Dict, Optional, Union
 
 from .bl_mesh_attribute import BlenderMeshAttribute
 from .validators import ensure_obj_valid_mesh
-from .bl_attribute_groups import AutoRemesherAttrGroups, _AutoRemesherAttrGroup
+from .bl_attribute_groups import SketchRemesherAttrGroups, _SketchRemesherAttrGroup
 
 
 
-class AutoRemesherAttributeManager:
+class SketchRemesherAttributeManager:
     """
     Singleton that:
       - Enforces naming conventions per logical group
@@ -31,7 +31,7 @@ class AutoRemesherAttributeManager:
 
         for raw_attr in self.mesh.attributes:
             # 1. Try match spec
-            spec = AutoRemesherAttrGroups.match_spec(raw_attr.domain, raw_attr.data_type)
+            spec = SketchRemesherAttrGroups.match_spec(raw_attr.domain, raw_attr.data_type)
 
             # 2. If it’s one of ours, parse possible layer index
             if spec:
@@ -93,7 +93,7 @@ class AutoRemesherAttributeManager:
         if raw_attr.name in self.registry:
             return self.registry[raw_attr.name]
 
-        spec = AutoRemesherAttrGroups.match_spec(raw_attr.domain, raw_attr.data_type)
+        spec = SketchRemesherAttrGroups.match_spec(raw_attr.domain, raw_attr.data_type)
 
         self.registry[raw_attr.name] = {
             "name": raw_attr.name,
@@ -107,10 +107,10 @@ class AutoRemesherAttributeManager:
 
         
         
-    def get(self, group: _AutoRemesherAttrGroup, layer_index: Optional[int] = None) -> Optional[bpy.types.Attribute]:
+    def get(self, group: _SketchRemesherAttrGroup, layer_index: Optional[int] = None) -> Optional[bpy.types.Attribute]:
         """
         Return the bpy.types.Attribute (or BlenderMeshAttribute if wrapped) corresponding
-        to the given AutoRemesherAttrGroup and optional layer_index.
+        to the given SketchRemesherAttrGroup and optional layer_index.
         If not found, return None.
         """
         expected_name = self._name_for(group, layer_index)
@@ -129,31 +129,31 @@ class AutoRemesherAttributeManager:
     def delete_custom_attributes(
         self,
         attr_group: Optional[
-            Union[_AutoRemesherAttrGroup, str, list, tuple, set]
+            Union[_SketchRemesherAttrGroup, str, list, tuple, set]
         ] = None,
     ):
         """
-        Remove AutoRemesher-managed attributes from the mesh.
+        Remove SketchRemesher-managed attributes from the mesh.
 
         Args:
             attr_group:
                 - None → remove all custom attributes
-                - str → name of an AutoRemesherAttrGroups constant (e.g. "COLOR_LAYER")
-                - _AutoRemesherAttrGroup → remove only that spec
+                - str → name of an SketchRemesherAttrGroups constant (e.g. "COLOR_LAYER")
+                - _SketchRemesherAttrGroup → remove only that spec
                 - list/tuple/set of the above → remove multiple
         """
         # Normalize into a set of target specs
         target_specs = set()
 
         def _resolve_one(group):
-            if isinstance(group, _AutoRemesherAttrGroup):
+            if isinstance(group, _SketchRemesherAttrGroup):
                 return group
             elif isinstance(group, str):
-                if hasattr(AutoRemesherAttrGroups, group):
-                    return getattr(AutoRemesherAttrGroups, group)
-                raise ValueError(f"Unknown AutoRemesher group string: {group}")
+                if hasattr(SketchRemesherAttrGroups, group):
+                    return getattr(SketchRemesherAttrGroups, group)
+                raise ValueError(f"Unknown SketchRemesher group string: {group}")
             else:
-                raise TypeError("Each attr_group must be str or _AutoRemesherAttrGroup")
+                raise TypeError("Each attr_group must be str or _SketchRemesherAttrGroup")
 
         if attr_group is None:
             target_specs = None  # special case: remove all
@@ -195,25 +195,25 @@ class AutoRemesherAttributeManager:
         self.sync()
         
         
-    def _name_for(self, group: _AutoRemesherAttrGroup, layer_index: Optional[int] = None) -> str:
+    def _name_for(self, group: _SketchRemesherAttrGroup, layer_index: Optional[int] = None) -> str:
         if group.is_layered:
             if layer_index is None:
                 raise ValueError(f"Group {group.base_name} is layered; layer_index is required.")
-            if group is AutoRemesherAttrGroups.COLOR_LAYER:
+            if group is SketchRemesherAttrGroups.COLOR_LAYER:
                 return f"{self._prefix}L{layer_index}_{group.base_name}"
             return f"{self._prefix}L{layer_index}_{group.base_name}"
         return f"{self._prefix}{group.base_name}"
     
 
 
-_MANAGER_MESH_CACHE: Dict[int, AutoRemesherAttributeManager] = {}
+_MANAGER_MESH_CACHE: Dict[int, SketchRemesherAttributeManager] = {}
 
 
 
-def get_manager(mesh_obj: bpy.types.Object) -> AutoRemesherAttributeManager:
+def get_manager(mesh_obj: bpy.types.Object) -> SketchRemesherAttributeManager:
     mesh_obj = ensure_obj_valid_mesh(mesh_obj)
     mid = mesh_obj.as_pointer()
     # if mid not in _MANAGER_MESH_CACHE:
-    #     _MANAGER_MESH_CACHE[mid] = AutoRemesherAttributeManager(mesh_obj)
+    #     _MANAGER_MESH_CACHE[mid] = SketchRemesherAttributeManager(mesh_obj)
     # return _MANAGER_MESH_CACHE[mid]
-    return AutoRemesherAttributeManager(mesh_obj)
+    return SketchRemesherAttributeManager(mesh_obj)

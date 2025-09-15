@@ -4,7 +4,7 @@ from ..utils import props_accessor as p
 class VIEW3D_PT_Teting_Panel(bpy.types.Panel):
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Auto Remesher Dev"
+    bl_category = "Sketch Remesher Dev"
     bl_label = "Experimental Features"
 
     def draw(self, context):
@@ -111,7 +111,7 @@ class VIEW3D_PT_Teting_Panel(bpy.types.Panel):
 class SKETCH_REMESHER_PT_attr_inspector(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = "Auto Remesher Dev"
+    bl_category = "Sketch Remesher Dev"
     bl_label = "Attribute Inspector"
 
     @classmethod
@@ -133,10 +133,10 @@ class SKETCH_REMESHER_PT_attr_inspector(bpy.types.Panel):
             box.label(text=line)
             
             
-class VIEW3D_PT_autoremesher_mesh_builder(bpy.types.Panel):
+class VIEW3D_PT_SketchRemesher_mesh_builder(bpy.types.Panel):
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Auto Remesher Dev"
+    bl_category = "Sketch Remesher Dev"
     bl_label = "Mesh Builder"
 
     def draw(self, context):

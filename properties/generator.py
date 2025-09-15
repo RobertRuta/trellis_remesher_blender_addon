@@ -17,7 +17,7 @@ def update_image_path(self, context):
         self.image_path = ""
 
 
-class AutoRemesherGeneratorProperties(bpy.types.PropertyGroup):
+class SketchRemesherGeneratorProperties(bpy.types.PropertyGroup):
     """Generation prompt and quality settings."""
 
     generation_quality: bpy.props.EnumProperty(
