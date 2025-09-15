@@ -159,29 +159,10 @@ class AutoRemesherRemesherProperties(bpy.types.PropertyGroup):
         default="both",
     )
 
-    painter_brush_color: bpy.props.FloatVectorProperty(
-        name="Brush Color",
-        description="Overlay color used while painting the selection mask (RGBA)",
-        subtype='COLOR', size=4, min=0.0, max=1.0,
-        default=(0.1, 0.85, 1.0, 0.25),
-    )
-
     painter_selection_rgb_eps: bpy.props.FloatProperty(
         name="Selection RGB Tolerance",
         description="Tolerance for detecting brush color mix vs initial display when deriving selection",
         default=0.08, min=0.0, max=1.0,
-    )
-
-    painter_selection_alpha_min: bpy.props.FloatProperty(
-        name="Selection Alpha Min",
-        description="Minimum alpha difference from init to consider as painted",
-        default=0.02, min=0.0, max=1.0,
-    )
-
-    painter_brush_strength: bpy.props.FloatProperty(
-        name="Brush Strength",
-        description="Effective brush strength used for selection prediction",
-        default=0.35, min=0.0, max=1.0,
     )
 
     def _toggle_painter(self, context):

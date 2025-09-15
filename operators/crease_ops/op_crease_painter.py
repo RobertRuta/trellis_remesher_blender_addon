@@ -156,64 +156,12 @@ class SketchRemesherPainterBrushBase(bpy.types.Operator):
             # Set active brush metadata
             rprops.painter_active_brush = self.brush
             rprops.painter_target = config['target']
-            # Persist preset so mask prediction matches actual paint
-            try:
-                rprops.painter_brush_color = tuple(config['color'])
-            except Exception:
-                pass
-            try:
-                rprops.painter_brush_strength = float(config['strength'])
-            except Exception:
-                pass
 
-            # Apply brush preset to the actual Vertex Paint brush
-            self._apply_brush_preset(context, config)
-
-            self.report({'INFO'}, f"Brush '{self.brush}' active. Snapshot saved and preset applied.")
+            self.report({'INFO'}, f"Brush '{self.brush}' active. Snapshot saved.")
             return {'FINISHED'}
         except Exception as e:
             self.report({'ERROR'}, f"Failed to init brush: {e}")
             return {'CANCELLED'}
-
-
-    def _apply_brush_preset(self, context, config):
-        """Apply brush settings to Blender's vertex paint brush"""
-        try:
-            # Ensure we are in Vertex Paint mode
-            mesh_obj = context.active_object
-            if mesh_obj and mesh_obj.mode != 'VERTEX_PAINT':
-                bpy.ops.object.mode_set(mode='VERTEX_PAINT')
-
-            # Resolve brush color/strength from config
-            brush_color = np.array(config['color'], dtype=np.float32)
-            rgb = tuple(np.clip(brush_color[:3], 0.0, 1.0).tolist())
-            strength = float(np.clip(config['strength'], 0.01, 1.0))
-
-            # Apply to brush
-            ts = context.tool_settings
-            paint = getattr(ts, "vertex_paint", None)
-            brush = getattr(paint, "brush", None) if paint is not None else None
-            
-            if brush is None:
-                brush = bpy.data.brushes.get("Draw") or (bpy.data.brushes[0] if len(bpy.data.brushes) else None)
-                if paint is not None and brush is not None:
-                    paint.brush = brush
-
-            if brush is not None:
-                brush.color = rgb
-                brush.strength = strength
-                if hasattr(brush, "blend"):
-                    brush.blend = 'MIX'
-
-            # Unified settings fallback
-            ups = getattr(ts, "unified_paint_settings", None)
-            if ups is not None:
-                if hasattr(ups, "use_unified_color") and ups.use_unified_color and hasattr(ups, "color"):
-                    ups.color = rgb
-                if hasattr(ups, "strength"):
-                    ups.strength = strength
-        except Exception as e:
-            raise RuntimeError(f"Failed to apply brush preset: {e}")
 
 
 
@@ -222,8 +170,6 @@ class SKETCH_REMESHER_OT_Painter_Delete_Brush(SketchRemesherPainterBrushBase):
     bl_label = "Delete Brush"
     brush = "delete"
     target = "both"
-    color = (1.0, 0.2, 0.2, 0.4)
-    strength = 0.5
 
 
 
@@ -232,8 +178,6 @@ class SKETCH_REMESHER_OT_Painter_Merge_Brush(SketchRemesherPainterBrushBase):
     bl_label = "Merge Brush"
     brush = "merge"
     target = "both"
-    color = (1.0, 0.2, 1.0, 0.4)
-    strength = 0.5
 
 
 
@@ -242,8 +186,6 @@ class SKETCH_REMESHER_OT_Painter_Connect_Brush(SketchRemesherPainterBrushBase):
     bl_label = "Connect Brush"
     brush = "connect"
     target = "both"
-    color = (0.0, 0.0, 0.0, 0.4)
-    strength = 0.5
 
 
 
@@ -252,8 +194,6 @@ class SKETCH_REMESHER_OT_Painter_Extend_Brush(SketchRemesherPainterBrushBase):
     bl_label = "Extend Brush"
     brush = "extend"
     target = "crease"
-    color = (1.0, 0.6, 0.0, 0.5)
-    strength = 0.6
 
 
 
@@ -262,8 +202,6 @@ class SKETCH_REMESHER_OT_Painter_Move_Brush(SketchRemesherPainterBrushBase):
     bl_label = "Move Brush"
     brush = "move"
     target = "crease"
-    color = (0.2, 1.0, 0.2, 0.5)
-    strength = 0.6
 
 
 
@@ -281,16 +219,14 @@ class SKETCH_REMESHER_OT_Painter_Clear_Selection(bpy.types.Operator):
                 return {'CANCELLED'}
 
             # Restore DISPLAY from PAINT_INIT if present
-            try:
-                init_attr = BlenderMeshAttribute(mesh_obj, attr_group="PAINT_INIT", create=False)
-                display_attr = BlenderMeshAttribute(mesh_obj, attr_group="DISPLAY", create=True)
-                display_attr.set_data(init_attr.get_data())
-                display_attr.try_display()
-            except Exception:
-                pass
+            init_attr = BlenderMeshAttribute(mesh_obj, attr_group="PAINT_INIT", create=False)
+            display_attr = BlenderMeshAttribute(mesh_obj, attr_group="DISPLAY", create=True)
+            display_attr.set_data(init_attr.get_data())
+            display_attr.try_display()
             
             self.report({'INFO'}, "Selection cleared.")
             return {'FINISHED'}
+        
         except Exception as e:
             self.report({'ERROR'}, f"Failed to clear selection: {e}")
             return {'CANCELLED'}
@@ -304,11 +240,8 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
 
 
     def _compute_selection_masks(self, mesh_obj, rprops) -> tuple:
-        """Return (selected_corner_mask, selected_creased_corner_mask).
-        selected_corner_mask marks all corners painted by the user (no crease filter).
-        selected_creased_corner_mask further restricts to corners belonging to a crease (active layer if set).
-        """
-        # Read display and baseline
+        """Returns the selection mask based on diff comparison between currently displayed color
+        and snapshotted baseline"""
         try:
             display_attr = BlenderMeshAttribute(mesh_obj, attr_group="DISPLAY", create=False)
             cur = display_attr.get_data().astype(np.float32, copy=False)
@@ -328,13 +261,10 @@ class SKETCH_REMESHER_OT_Painter_Apply(bpy.types.Operator):
         selected_corner_mask = delta_max > eps
 
         # Crease-filtered selection
-        corner_layer_ids = attr_util.extract_corner_layer_ids(mesh_obj)
+        c_crease_ids = attr_util.extract_corner_layer_ids(mesh_obj)
         layer_id = int(getattr(rprops, "edit_layer_id", -1))
-        # if layer_id >= 0:
-        #     corners_in_layer = (corner_layer_ids == np.int32(layer_id))
-        # else:
-        #     corners_in_layer = (corner_layer_ids >= np.int32(0))
-        corners_in_layer = (corner_layer_ids > -1) & (corner_layer_ids <= layer_id)
+
+        corners_in_layer = (c_crease_ids > -1) & (c_crease_ids <= layer_id)
         selected_creased_corner_mask = selected_corner_mask & corners_in_layer
         return selected_corner_mask, selected_creased_corner_mask
 
@@ -589,7 +519,7 @@ class SKETCH_REMESHER_OT_Painter_Apply_Connect(SKETCH_REMESHER_OT_Painter_Apply)
         endpoints = np.where((anchor_ids > 0) & vert_mask)[0]
         if endpoints.size != 2: 
             raise RuntimeError( "Select exactly two endpoint anchors inside the painted region.")
-        a, b = map(int, endpoints)
+        a, b = map(int, endpoints)  
 
         # Geometry + adjacency
         verts_xyz = np.empty(nV * 3, dtype=np.float32)
